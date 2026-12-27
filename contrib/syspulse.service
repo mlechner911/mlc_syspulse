@@ -1,0 +1,13 @@
+[Unit]
+Description=syspulse System-Monitoring Daemon
+After=network.target
+
+[Service]
+Type=simple
+# Pfad ggf. anpassen (Standard-Annahme: ~/.local/bin/syspulse)
+ExecStart=%h/.local/bin/syspulse daemon
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

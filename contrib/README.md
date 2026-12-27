@@ -1,0 +1,47 @@
+# Service-Integration (Phase 5)
+
+Templates für den User-Daemon und den Client-Sync. Binary wird als
+`~/.local/bin/syspulse` angenommen — ggf. Pfade in den Templates anpassen.
+
+## Linux: Daemon (systemd --user)
+
+```bash
+mkdir -p ~/.config/systemd/user ~/.local/bin
+cp contrib/syspulse.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now syspulse
+journalctl --user -u syspulse -f   # Logs
+```
+
+Vorab einmal `syspulse detect` ausführen, damit `config.toml` existiert
+(ohne Config nutzt der Daemon die Live-Erkennung).
+
+## macOS: Daemon (launchd)
+
+```bash
+mkdir -p ~/Library/LaunchAgents ~/.local/bin
+cp contrib/com.user.syspulse.plist ~/Library/LaunchAgents/
+# in der plist /PFAD/ZU/syspulse durch den echten Binary-Pfad ersetzen
+launchctl load ~/Library/LaunchAgents/com.user.syspulse.plist
+```
+
+## Client-Sync alle 5 Minuten
+
+Skript + Timer (Linux):
+```bash
+cp contrib/syspulse-sync.sh ~/.local/bin/
+chmod +x ~/.local/bin/syspulse-sync.sh
+cp contrib/syspulse-sync.service contrib/syspulse-sync.timer ~/.config/systemd/user/
+# SYSPULSE_SERVER in syspulse-sync.service auf den Zielserver setzen
+systemctl --user daemon-reload
+systemctl --user enable --now syspulse-sync.timer
+```
+
+Alternativ Cron (alle 5 Min):
+```cron
+*/5 * * * * SYSPULSE_SERVER=user@server1 ~/.local/bin/syspulse-sync.sh
+```
+
+Das Skript holt `syspulse export --since <cursor>` per SSH, hängt neue
+Punkte an `~/.local/state/syspulse/history.jsonl` (JSON Lines) und
+aktualisiert `~/.local/state/syspulse/server.cursor` atomar.

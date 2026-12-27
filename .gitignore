@@ -1,0 +1,25 @@
+# Rust build artifacts
+/target/
+debug/
+*.rs.bk
+*.pdb
+
+# Local syspulse runtime data / test state (never in the repo)
+*.log
+history.jsonl
+*.cursor
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS noise
+.DS_Store
+Thumbs.db
+
+# Misc local files
+.env
+*.tmp

@@ -1,0 +1,10 @@
+[Unit]
+Description=syspulse Client-Sync (SSH-Abruf der Historie)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Zielserver hier eintragen, z. B. user@server1
+Environment=SYSPULSE_SERVER=user@server1
+ExecStart=%h/.local/bin/syspulse-sync.sh

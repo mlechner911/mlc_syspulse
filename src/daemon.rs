@@ -1,0 +1,146 @@
+use crate::config::Config;
+use crate::metrics::{collect, Kind};
+use crate::storage::{snapshot_to_rows, Storage};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tsink::Row;
+
+/// Batch-Flush alle 10 Minuten (plan.md: 5–10 Min), plus Flush bei Shutdown.
+pub const FLUSH_SECS: u64 = 600;
+const MAX_BUFFER_ROWS: usize = 10_000;
+const SAMPLE_MS: u64 = 250;
+
+struct Schedule {
+    kind: Kind,
+    interval: Duration,
+    next_at: Instant,
+}
+
+pub fn run(
+    config_path: Option<PathBuf>,
+    data_dir: Option<PathBuf>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let cfg: Config = match &config_path {
+        Some(p) => Config::load(p)?,
+        None => match crate::config::config_path() {
+            Some(p) if p.exists() => Config::load(&p)?,
+            _ => {
+                eprintln!("syspulse daemon: keine Config gefunden, nutze Live-Detect");
+                crate::detect::detect()
+            }
+        },
+    };
+    let data_path = data_dir
+        .or_else(crate::config::data_dir)
+        .ok_or("kein Datenverzeichnis ermittelbar (XDG/HOME fehlt?)")?;
+    let storage = Storage::open(&data_path, cfg.retention_days)?;
+    eprintln!(
+        "syspulse daemon: db={} retention={}d flush={}s",
+        data_path.display(),
+        cfg.retention_days,
+        FLUSH_SECS
+    );
+
+    let stop = Arc::new(AtomicBool::new(false));
+    ctrlc::set_handler({
+        let stop = stop.clone();
+        move || stop.store(true, Ordering::SeqCst)
+    })?;
+    // IPC-Server für `export` (tsink sperrt sein Verzeichnis exklusiv).
+    let _ipc_server = crate::ipc::serve(storage.database(), stop.clone());
+
+    let now = Instant::now();
+    let mut schedules: Vec<Schedule> = vec![
+        (Kind::Cpu, cfg.intervals.cpu_secs),
+        (Kind::Mem, cfg.intervals.memory_secs),
+        (Kind::Gpu, cfg.intervals.gpu_secs),
+        (Kind::Net, cfg.intervals.network_secs),
+        (Kind::Temp, cfg.intervals.temp_secs),
+        (Kind::Disk, cfg.intervals.disk_secs),
+    ]
+    .into_iter()
+    .filter(|(k, s)| *s > 0 && (*k != Kind::Gpu || cfg.targets.gpu))
+    .map(|(kind, secs)| Schedule {
+        kind,
+        interval: Duration::from_secs(secs),
+        next_at: now, // erster Tick sofort
+    })
+    .collect();
+    if schedules.is_empty() {
+        return Err("alle Intervalle sind 0 — nichts zu tun".into());
+    }
+
+    let mounts: Vec<String> = if cfg.targets.disks.is_empty() {
+        crate::detect::detect_disks()
+    } else {
+        cfg.targets.disks.clone()
+    };
+    let ifaces: Vec<String> = if cfg.targets.network_interfaces.is_empty() {
+        crate::detect::detect_network_interfaces()
+    } else {
+        cfg.targets.network_interfaces.clone()
+    };
+
+    let mut buffer: Vec<Row> = Vec::new();
+    let mut prev_net: HashMap<String, (u64, u64)> = HashMap::new();
+    let mut last_flush = Instant::now();
+
+    let flush = |buffer: &mut Vec<Row>, storage: &Storage| -> Result<(), Box<dyn std::error::Error>> {
+        if buffer.is_empty() {
+            return Ok(());
+        }
+        let n = buffer.len();
+        storage.write_batch(buffer)?;
+        storage.flush()?;
+        buffer.clear();
+        eprintln!("syspulse daemon: flush {n} Punkte");
+        Ok(())
+    };
+
+    while !stop.load(Ordering::SeqCst) {
+        let tick_start = Instant::now();
+        let due: HashSet<Kind> = schedules
+            .iter()
+            .filter(|s| s.next_at <= tick_start)
+            .map(|s| s.kind)
+            .collect();
+
+        if !due.is_empty() {
+            let snap = collect(&due, Some(&mounts), Some(&ifaces), SAMPLE_MS, cfg.targets.cpu_temp_sensor.as_deref());
+            buffer.extend(snapshot_to_rows(&snap, &mut prev_net));
+            // Drift-frei nachführen; verpasste Zeiten überspringen statt aufzuholen.
+            let after = Instant::now();
+            for s in schedules.iter_mut().filter(|s| due.contains(&s.kind)) {
+                s.next_at += s.interval;
+                while s.next_at <= after {
+                    s.next_at += s.interval;
+                }
+            }
+        }
+
+        if last_flush.elapsed() >= Duration::from_secs(FLUSH_SECS) || buffer.len() >= MAX_BUFFER_ROWS {
+            flush(&mut buffer, &storage)?;
+            last_flush = Instant::now();
+        }
+
+        let next = schedules.iter().map(|s| s.next_at).min().expect("nicht leer");
+        let sleep = next.saturating_duration_since(Instant::now());
+        // In kleinen Häppchen schlafen, damit SIGTERM/SIGINT zeitnah wirkt.
+        let chunk = Duration::from_millis(200);
+        let mut remaining = sleep;
+        while remaining > Duration::ZERO && !stop.load(Ordering::SeqCst) {
+            let d = remaining.min(chunk);
+            std::thread::sleep(d);
+            remaining -= d;
+        }
+    }
+
+    eprintln!("syspulse daemon: Signal empfangen, flushe …");
+    flush(&mut buffer, &storage)?;
+    storage.close()?;
+    eprintln!("syspulse daemon: beendet");
+    Ok(())
+}

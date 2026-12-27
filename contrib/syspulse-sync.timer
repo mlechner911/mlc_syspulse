@@ -1,0 +1,10 @@
+[Unit]
+Description=syspulse Client-Sync alle 5 Minuten
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+Unit=syspulse-sync.service
+
+[Install]
+WantedBy=timers.target
