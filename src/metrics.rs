@@ -61,19 +61,68 @@ pub struct Snapshot {
     pub networks: Vec<NetMetric>,
 }
 
+#[cfg(feature = "nvidia")]
+fn nvidia_device_present() -> bool {
+    // Ohne Gerät/Treiber gar nicht erst libnvidia-ml laden (spart RSS + Init-Kosten
+    // auf AMD-/Intel-Maschinen, die mit dem nvidia-Feature laufen).
+    #[cfg(windows)]
+    {
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+        std::path::Path::new(&root).join(r"System32\nvml.dll").exists()
+    }
+    #[cfg(not(windows))]
+    {
+        std::path::Path::new("/dev/nvidiactl").exists()
+    }
+}
+
+#[cfg(feature = "nvidia")]
+fn with_nvml<R>(f: impl FnOnce(&nvml_wrapper::Nvml) -> Option<R>) -> Option<R> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Mutex;
+    // Ein Handle pro Prozess wiederverwenden; Fehlversuche höchstens alle 300 s wiederholen.
+    static NVML: Mutex<Option<nvml_wrapper::Nvml>> = Mutex::new(None);
+    static LAST_FAIL: AtomicU64 = AtomicU64::new(0);
+    const RETRY_SECS: u64 = 300;
+
+    let mut guard = NVML.lock().ok()?;
+    if guard.is_none() {
+        let now_s = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let last = LAST_FAIL.load(Ordering::SeqCst);
+        if last != 0 && now_s.saturating_sub(last) < RETRY_SECS {
+            return None;
+        }
+        match nvml_wrapper::Nvml::init() {
+            Ok(nvml) => *guard = Some(nvml),
+            Err(_) => {
+                LAST_FAIL.store(now_s.max(1), Ordering::SeqCst);
+                return None;
+            }
+        }
+    }
+    f(guard.as_ref().unwrap())
+}
+
 /// GPU-Auslastung + -Temperatur in einer NVML-Session (Init ist der teure Teil).
 fn gpu_usage_and_temp() -> (Option<f32>, Option<f32>) {
     #[cfg(feature = "nvidia")]
     {
-        if let Ok(nvml) = nvml_wrapper::Nvml::init() {
-            if let Ok(dev) = nvml.device_by_index(0) {
+        if nvidia_device_present() {
+            let both = with_nvml(|nvml| {
+                let dev = nvml.device_by_index(0).ok()?;
                 let usage = dev.utilization_rates().ok().map(|u| u.gpu as f32);
                 let temp = dev
                     .temperature(nvml_wrapper::enum_wrappers::device::TemperatureSensor::Gpu)
                     .ok()
                     .map(|t| t as f32)
                     .filter(|t| plausible_temp(*t));
-                return (usage, temp);
+                Some((usage, temp))
+            });
+            if let Some(both) = both {
+                return both;
             }
         }
     }
