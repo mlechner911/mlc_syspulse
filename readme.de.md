@@ -88,8 +88,9 @@ aufgenommen.
   puffert im Speicher und flusht alle 10 Minuten (Batch) sowie bei
   SIGINT/SIGTERM.
 - **IPC:** Läuft der Daemon, liest `export` über einen Unix-Socket
-  (`$XDG_RUNTIME_DIR/syspulse.sock`), weil tsink sein Verzeichnis
-  exklusiv sperrt. Ohne Daemon greift `export` direkt auf die DB zu.
+  (`$XDG_RUNTIME_DIR/syspulse.sock`; Windows: Named Pipe
+  `\\.\pipe\syspulse`), weil tsink sein Verzeichnis exklusiv sperrt.
+  Ohne Daemon greift `export` direkt auf die DB zu.
 - **Grenze:** Punkte im 10-Minuten-Puffer sind per IPC erst nach dem
   nächsten Flush sichtbar.
 
@@ -100,6 +101,43 @@ aufgenommen.
 | Config | `~/.config/syspulse/config.toml` |
 | Datenbank | `~/.local/share/syspulse/data/` |
 | IPC-Socket | `$XDG_RUNTIME_DIR/syspulse.sock` |
+
+## Daten per SSH lesen
+
+`now` und `export` geben standardmäßig kompaktes JSON aus und sind
+damit für einfache SSH-One-Shots gemacht — auf dem Server muss nur
+`syspulse` im `PATH` liegen (ein laufender Daemon bedient `export`
+automatisch per IPC):
+
+```bash
+# One-Shot-Live-Snapshot auf dem Remote-Host
+ssh user@server1 'syspulse now --only cpu,mem,temp --pretty'
+
+# One-Shot-Historie (letzte Stunde / letzte 24 h)
+ssh user@server1 'syspulse export --last 1h'
+ssh user@server1 'syspulse export --last 24h --metric cpu_usage'
+
+# Inkrementeller Sync nach Offline-Phasen: alles seit einem
+# Unix-Zeitstempel holen, lokal anhängen, Cursor auf den neuesten Punkt setzen
+LAST_TS=$(cat server1.cursor 2>/dev/null || echo 0)
+ssh user@server1 "syspulse export --since $LAST_TS" >> server1_history.jsonl
+NEW_TS=$(sed -n 's/.*"timestamp":\([0-9]*\).*/\1/p' server1_history.jsonl | sort -n | tail -1)
+[ -n "$NEW_TS" ] && printf '%s' "$NEW_TS" > server1.cursor
+
+# Lange Offline-Phasen: beim Abruf downsamplen, um die Datenmenge klein zu halten
+ssh user@server1 'syspulse export --since 1718000000 --bucket 5m'
+```
+
+Hinweise:
+
+- Punkte aus dem 10-Minuten-Puffer des Daemons erscheinen erst nach
+  dem nächsten Flush (siehe oben) — `--since`-Syncs hinken also um < 10 Min hinterher.
+- `--since` ist inklusiv; das obige Muster kann die Randpunkte
+  erneut holen. Das fertige Sync-Skript unten filtert Duplikate und
+  aktualisiert den Cursor atomar.
+- Für wiederkehrende Syncs das Client-Skript + Timer/Cron aus
+  [`contrib/`](contrib/README.md) (`syspulse-sync.sh`, alle 5 Minuten)
+  statt eigener Cursor-Logik verwenden.
 
 ## Service-Integration
 
@@ -119,7 +157,6 @@ cargo build --release --features nvidia   # GPU-Auslastung via NVML
 ```
 
 Ersteinrichtung (Build, Plattform-Hinweise, Troubleshooting): [`setup.md`](setup.md).
-Projektplan und Phasenstand: [`plan.md`](plan.md).
 Dateistruktur: `src/main.rs` (CLI), `config.rs`, `detect.rs`, `metrics.rs`,
 `storage.rs` (tsink), `daemon.rs`, `ipc.rs` (Socket + Export).
 

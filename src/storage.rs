@@ -54,7 +54,7 @@ impl Storage {
     }
 }
 
-/// Snapshot → tsink-Rows gemäß Datenmodell (plan.md §3).
+/// Snapshot → tsink-Rows gemäß Datenmodell.
 /// `prev_net`: iface → (rx_total, tx_total) vom letzten Tick; gespeichert wird das Delta.
 pub fn snapshot_to_rows(
     snap: &Snapshot,

@@ -2,8 +2,9 @@
 //!
 //! `tsink` hält sein Verzeichnis exklusiv — ein zweiter Prozess kann die DB
 //! nicht parallel öffnen. Deshalb liest `export` im laufenden Betrieb über
-//! diesen Socket (Unix, eine JSON-Anfrage pro Verbindung, JSONL-Antwort bis
-//! EOF). Steht kein Daemon, fällt `export` auf den direkten DB-Zugriff zurück.
+//! diesen Socket (Unix-Domain-Socket bzw. Windows Named Pipe `\\.\pipe\syspulse`,
+//! eine JSON-Anfrage pro Verbindung, JSONL-Antwort bis EOF).
+//! Steht kein Daemon, fällt `export` auf den direkten DB-Zugriff zurück.
 
 use crate::config;
 use serde::{Deserialize, Serialize};
@@ -111,7 +112,76 @@ pub fn serve(
     }))
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+const PIPE_NAME: &str = r"\\.\pipe\syspulse";
+
+#[cfg(windows)]
+pub fn serve(
+    db: Database,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Option<std::thread::JoinHandle<()>> {
+    use std::io::{Read as _, Write as _};
+    use std::os::windows::io::FromRawHandle as _;
+    use std::sync::atomic::Ordering;
+    use windows::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
+    use windows::Win32::System::Pipes::{
+        ConnectNamedPipe, CreateNamedPipeW, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+    };
+    use windows::core::PCWSTR;
+
+    eprintln!("syspulse daemon: IPC {PIPE_NAME}");
+    Some(std::thread::spawn(move || {
+        let name: Vec<u16> = PIPE_NAME.encode_utf16().chain(std::iter::once(0)).collect();
+        while !stop.load(Ordering::SeqCst) {
+            let handle = unsafe {
+                CreateNamedPipeW(
+                    PCWSTR(name.as_ptr()),
+                    PIPE_ACCESS_DUPLEX,
+                    PIPE_TYPE_BYTE | PIPE_WAIT,
+                    PIPE_UNLIMITED_INSTANCES,
+                    65_536,
+                    65_536,
+                    0,
+                    None,
+                )
+            };
+            if handle.is_invalid() {
+                break;
+            }
+            // ERROR_PIPE_CONNECTED (535) bedeutet: Client war schon verbunden — ebenfalls Erfolg.
+            let _ = unsafe { ConnectNamedPipe(handle, None) };
+            let file = unsafe { std::fs::File::from_raw_handle(handle.0) };
+            // Anfrage = eine JSON-Zeile lesen
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            let mut reader = &file;
+            loop {
+                match reader.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        buf.extend_from_slice(&chunk[..n]);
+                        if buf.contains(&b'\n') {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            if let Ok(req) = serde_json::from_slice::<Request>(&buf) {
+                if let Ok(points) = query_db(&db, &req) {
+                    let mut writer = &file;
+                    for p in &points {
+                        let _ = writeln!(writer, "{}", serde_json::to_string(p).unwrap());
+                    }
+                    let _ = writer.flush();
+                }
+            }
+            // file wird hier gedroppt = Handle geschlossen, Client sieht EOF
+        }
+    }))
+}
+
+#[cfg(not(any(unix, windows)))]
 pub fn serve(
     _db: Database,
     _stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -131,6 +201,23 @@ fn query_via_ipc(req: &Request) -> Result<Option<Vec<Point>>, Box<dyn std::error
             Err(_) => return Ok(None), // kein Daemon → Direktzugriff
         };
         writeln!(stream, "{}", serde_json::to_string(req)?)?;
+        let reader = BufReader::new(stream);
+        let mut points = Vec::new();
+        for line in reader.lines() {
+            let line = line?;
+            if !line.trim().is_empty() {
+                points.push(serde_json::from_str::<Point>(&line)?);
+            }
+        }
+        return Ok(Some(points));
+    }
+    #[cfg(windows)]
+    {
+        let stream = match std::fs::OpenOptions::new().read(true).write(true).open(PIPE_NAME) {
+            Ok(s) => s,
+            Err(_) => return Ok(None), // kein Daemon → Direktzugriff
+        };
+        (&stream).write_all(format!("{}\n", serde_json::to_string(req)?).as_bytes())?;
         let reader = BufReader::new(stream);
         let mut points = Vec::new();
         for line in reader.lines() {

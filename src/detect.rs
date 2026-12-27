@@ -303,22 +303,30 @@ fn default_route_interface() -> Option<String> {
 // ---------- Windows: GetIfTable2 + GetAdaptersAddresses + GetIpForwardTable2 ----------
 
 #[cfg(windows)]
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct WinSignals {
     link_up: Option<bool>,
     has_ip: bool,
     is_default_route: bool,
 }
 
+/// Tabellen werden pro Prozess nur einmal gelesen (detect/now sind One-Shots).
 #[cfg(windows)]
 fn windows_signals() -> std::collections::HashMap<String, WinSignals> {
+    static CACHE: std::sync::OnceLock<std::collections::HashMap<String, WinSignals>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(windows_signals_build).clone()
+}
+
+#[cfg(windows)]
+fn windows_signals_build() -> std::collections::HashMap<String, WinSignals> {
     use std::collections::HashMap;
     use windows::Win32::NetworkManagement::IpHelper::{
         FreeMibTable, GetAdaptersAddresses, GetIfTable2, GetIpForwardTable2,
         MIB_IF_TABLE2, MIB_IPFORWARD_TABLE2, IP_ADAPTER_ADDRESSES_LH,
         GET_ADAPTERS_ADDRESSES_FLAGS,
     };
-    use windows::Win32::Networking::WinSock::AF_INET6;
+    use windows::Win32::Networking::WinSock::{AF_INET, AF_INET6};
 
     let mut by_alias: HashMap<String, WinSignals> = HashMap::new();
     let mut alias_by_luid: HashMap<u64, String> = HashMap::new();
@@ -339,12 +347,19 @@ fn windows_signals() -> std::collections::HashMap<String, WinSignals> {
             FreeMibTable(table as *const _);
         }
 
-        // IPs je LUID aus den Adapter-Adressen (Familie 0 = AF_UNSPEC: v4+v6)
+        // IPs je LUID aus den Adapter-Adressen (Familie 0 = AF_UNSPEC: v4+v6),
+        // mit Retry bei gewachsener Buffer-Anforderung (ERROR_BUFFER_OVERFLOW = 111)
         let mut size: u32 = 0;
         let _ = GetAdaptersAddresses(0, GET_ADAPTERS_ADDRESSES_FLAGS(0), None, None, &mut size);
         let mut buf = vec![0u8; size as usize];
-        let ptr = buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH;
-        if GetAdaptersAddresses(0, GET_ADAPTERS_ADDRESSES_FLAGS(0), None, Some(ptr), &mut size) == 0 {
+        let mut ptr = buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH;
+        let mut rc = GetAdaptersAddresses(0, GET_ADAPTERS_ADDRESSES_FLAGS(0), None, Some(ptr), &mut size);
+        if rc == 111 {
+            buf = vec![0u8; size as usize];
+            ptr = buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH;
+            rc = GetAdaptersAddresses(0, GET_ADAPTERS_ADDRESSES_FLAGS(0), None, Some(ptr), &mut size);
+        }
+        if rc == 0 {
             let mut cur = ptr;
             while !cur.is_null() {
                 let ad = &*cur;
@@ -360,10 +375,12 @@ fn windows_signals() -> std::collections::HashMap<String, WinSignals> {
             }
         }
 
-        // Default-Route (Prefix-Länge 0) je LUID, IPv6-Tabelle enthält auch v4-Routen als ::/0-Mirror —
-        // entscheidend ist nur: welche LUID hat überhaupt eine /0-Route.
-        let mut fwd: *mut MIB_IPFORWARD_TABLE2 = std::ptr::null_mut();
-        if GetIpForwardTable2(AF_INET6, &mut fwd).0 == 0 && !fwd.is_null() {
+        // Default-Routen (Prefix-Länge 0) je LUID — v4- und v6-Tabelle getrennt lesen
+        for family in [AF_INET, AF_INET6] {
+            let mut fwd: *mut MIB_IPFORWARD_TABLE2 = std::ptr::null_mut();
+            if GetIpForwardTable2(family, &mut fwd).0 != 0 || fwd.is_null() {
+                continue;
+            }
             let t = &*fwd;
             let rows = std::slice::from_raw_parts(t.Table.as_ptr(), t.NumEntries as usize);
             for row in rows {

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tsink::Row;
 
-/// Batch-Flush alle 10 Minuten (plan.md: 5–10 Min), plus Flush bei Shutdown.
+/// Batch-Flush alle 10 Minuten, plus Flush bei Shutdown.
 pub const FLUSH_SECS: u64 = 600;
 const MAX_BUFFER_ROWS: usize = 10_000;
 const SAMPLE_MS: u64 = 250;

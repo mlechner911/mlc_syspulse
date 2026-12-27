@@ -65,7 +65,7 @@ pub fn data_dir() -> Option<PathBuf> {
     project_dirs().map(|d| d.data_dir().join("data"))
 }
 
-/// IPC-Socket zwischen `daemon` und `export` (plan.md §3):
+/// IPC-Socket zwischen `daemon` und `export`:
 /// `$XDG_RUNTIME_DIR/syspulse.sock`, Fallback neben dem Datenverzeichnis.
 pub fn socket_path() -> Option<PathBuf> {
     if let Ok(dir) = std::env::var("XDG_RUNTIME_DIR") {
