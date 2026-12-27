@@ -103,9 +103,12 @@ and only included with `--include-down`.
 
 ## Service integration
 
-Templates for systemd (`--user`), launchd and the 5-minute client sync
-over SSH, including installation instructions:
-[`contrib/README.md`](contrib/README.md).
+Templates for systemd (`--user`), launchd, a per-user Scheduled Task on
+Windows, and the 5-minute client sync over SSH, including installation
+instructions: [`contrib/README.md`](contrib/README.md). One-command
+user-service setup (install/start/stop/status/uninstall) per platform:
+`contrib/syspulse-service.sh` (Linux), `contrib/syspulse-service-macos.sh`,
+`contrib/syspulse-service-windows.ps1`.
 
 ## Development
 

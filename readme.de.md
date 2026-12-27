@@ -103,8 +103,12 @@ aufgenommen.
 
 ## Service-Integration
 
-Vorlagen für systemd (`--user`), launchd und den 5-Minuten-Client-Sync
-per SSH inklusive Installationsanleitung: [`contrib/README.md`](contrib/README.md).
+Vorlagen für systemd (`--user`), launchd, einen per-User Scheduled Task
+unter Windows und den 5-Minuten-Client-Sync per SSH inklusive
+Installationsanleitung: [`contrib/README.md`](contrib/README.md).
+User-Service-Setup per Ein-Kommando (install/start/stop/status/uninstall)
+je Plattform: `contrib/syspulse-service.sh` (Linux),
+`contrib/syspulse-service-macos.sh`, `contrib/syspulse-service-windows.ps1`.
 
 ## Entwicklung
 

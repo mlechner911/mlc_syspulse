@@ -35,12 +35,45 @@ Vorab einmal `syspulse detect` ausführen, damit `config.toml` existiert
 
 ## macOS: Daemon (launchd)
 
+Einfacher Weg (analog zum Linux-Skript):
+
+```bash
+./contrib/syspulse-service-macos.sh install    # Binary + befüllte plist installieren, Dienst laden
+./contrib/syspulse-service-macos.sh start      # starten (lädt bei Bedarf)
+./contrib/syspulse-service-macos.sh stop       # stoppen/entladen
+./contrib/syspulse-service-macos.sh restart    # neu starten
+./contrib/syspulse-service-macos.sh status     # Status
+./contrib/syspulse-service-macos.sh uninstall  # plist entfernen (Binary/Config/DB bleiben)
+```
+
+Logs landen in `~/Library/Logs/syspulse.{out,err}.log`. Mit
+`SYSPULSE_SERVICE_DRY_RUN=1` werden die `launchctl`-Aufrufe nur angezeigt.
+
+Manuell geht es auch:
+
 ```bash
 mkdir -p ~/Library/LaunchAgents ~/.local/bin
 cp contrib/com.user.syspulse.plist ~/Library/LaunchAgents/
 # in der plist /PFAD/ZU/syspulse durch den echten Binary-Pfad ersetzen
 launchctl load ~/Library/LaunchAgents/com.user.syspulse.plist
 ```
+
+## Windows: Daemon (Scheduled Task, ohne Admin)
+
+Per-User-Task (Start bei Anmeldung, kein Admin-Account/Service nötig):
+
+```powershell
+.\contrib\syspulse-service-windows.ps1 install    # Binary kopieren, detect falls nötig, Task registrieren + starten
+.\contrib\syspulse-service-windows.ps1 start
+.\contrib\syspulse-service-windows.ps1 stop
+.\contrib\syspulse-service-windows.ps1 restart
+.\contrib\syspulse-service-windows.ps1 status
+.\contrib\syspulse-service-windows.ps1 uninstall  # Task entfernen (Binary/Config/DB bleiben)
+```
+
+Der Task `syspulse` läuft als aktueller User (LogonType Interactive,
+kein hinterlegtes Passwort), startet bei Fehlern bis zu 3× neu.
+Mit `-DryRun` werden die Task-Kommandos nur angezeigt.
 
 ## Client-Sync alle 5 Minuten
 
