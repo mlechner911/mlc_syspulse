@@ -61,18 +61,26 @@ pub struct Snapshot {
     pub networks: Vec<NetMetric>,
 }
 
-fn gpu_usage() -> Option<f32> {
+/// GPU-Auslastung + -Temperatur in einer NVML-Session (Init ist der teure Teil).
+fn gpu_usage_and_temp() -> (Option<f32>, Option<f32>) {
     #[cfg(feature = "nvidia")]
     {
         if let Ok(nvml) = nvml_wrapper::Nvml::init() {
             if let Ok(dev) = nvml.device_by_index(0) {
-                if let Ok(u) = dev.utilization_rates() {
-                    return Some(u.gpu as f32);
-                }
+                let usage = dev.utilization_rates().ok().map(|u| u.gpu as f32);
+                let temp = dev
+                    .temperature(nvml_wrapper::enum_wrappers::device::TemperatureSensor::Gpu)
+                    .ok()
+                    .map(|t| t as f32)
+                    .filter(|t| plausible_temp(*t));
+                return (usage, temp);
             }
         }
     }
-    // Linux AMD/Intel: erster card mit gpu_busy_percent
+    (linux_gpu_usage(), linux_gpu_temperature())
+}
+
+fn linux_gpu_usage() -> Option<f32> {
     #[cfg(target_os = "linux")]
     {
         if let Ok(entries) = std::fs::read_dir("/sys/class/drm") {
@@ -148,20 +156,7 @@ fn cpu_temperature(wanted: Option<&str>) -> Option<f32> {
     pick_cpu_temp_sensor(&candidates, wanted).map(|(_, t)| *t)
 }
 
-fn gpu_temperature() -> Option<f32> {
-    #[cfg(feature = "nvidia")]
-    {
-        if let Ok(nvml) = nvml_wrapper::Nvml::init() {
-            if let Ok(dev) = nvml.device_by_index(0) {
-                if let Ok(t) = dev.temperature(nvml_wrapper::enum_wrappers::device::TemperatureSensor::Gpu) {
-                    let t = t as f32;
-                    if plausible_temp(t) {
-                        return Some(t);
-                    }
-                }
-            }
-        }
-    }
+fn linux_gpu_temperature() -> Option<f32> {
     // Linux AMD/Intel: /sys/class/drm/card*/device/hwmon/hwmon*/temp1_input (Milligrad)
     #[cfg(target_os = "linux")]
     {
@@ -230,12 +225,15 @@ pub fn collect(
         snap.mem_used_bytes = Some(sys.used_memory());
         snap.mem_total_bytes = Some(sys.total_memory());
     }
-    if kinds.contains(&Kind::Gpu) {
-        snap.gpu_usage = gpu_usage();
-    }
-    if kinds.contains(&Kind::Temp) {
-        snap.cpu_temp_c = cpu_temperature(cpu_temp_sensor);
-        snap.gpu_temp_c = gpu_temperature();
+    if kinds.contains(&Kind::Gpu) || kinds.contains(&Kind::Temp) {
+        let (usage, gpu_temp) = gpu_usage_and_temp();
+        if kinds.contains(&Kind::Gpu) {
+            snap.gpu_usage = usage;
+        }
+        if kinds.contains(&Kind::Temp) {
+            snap.cpu_temp_c = cpu_temperature(cpu_temp_sensor);
+            snap.gpu_temp_c = gpu_temp;
+        }
     }
     if kinds.contains(&Kind::Disk) {
         let disks = Disks::new_with_refreshed_list();
