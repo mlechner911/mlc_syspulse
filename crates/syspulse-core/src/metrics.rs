@@ -4,7 +4,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use sysinfo::{Components, Disks, Networks, System};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Kind { Cpu, Mem, Gpu, Net, Disk, Temp }
+pub enum Kind {
+    Cpu,
+    Mem,
+    Gpu,
+    Net,
+    Disk,
+    Temp,
+}
 
 impl Kind {
     pub fn parse(s: &str) -> Result<Self, String> {
@@ -15,11 +22,22 @@ impl Kind {
             "net" | "network" => Ok(Self::Net),
             "disk" => Ok(Self::Disk),
             "temp" | "temperature" | "temps" => Ok(Self::Temp),
-            other => Err(format!("unknown metric '{other}' (allowed: cpu,mem,gpu,net,disk,temp)")),
+            other => Err(format!(
+                "unknown metric '{other}' (allowed: cpu,mem,gpu,net,disk,temp)"
+            )),
         }
     }
     pub fn all() -> HashSet<Self> {
-        [Self::Cpu, Self::Mem, Self::Gpu, Self::Net, Self::Disk, Self::Temp].into_iter().collect()
+        [
+            Self::Cpu,
+            Self::Mem,
+            Self::Gpu,
+            Self::Net,
+            Self::Disk,
+            Self::Temp,
+        ]
+        .into_iter()
+        .collect()
     }
 }
 
@@ -68,7 +86,9 @@ fn nvidia_device_present() -> bool {
     #[cfg(windows)]
     {
         let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
-        std::path::Path::new(&root).join(r"System32\nvml.dll").exists()
+        std::path::Path::new(&root)
+            .join(r"System32\nvml.dll")
+            .exists()
     }
     #[cfg(not(windows))]
     {
@@ -242,13 +262,18 @@ pub fn collect(
     let need_sample = sample_ms > 0 && (kinds.contains(&Kind::Cpu) || kinds.contains(&Kind::Net));
 
     let mut sys = System::new();
-    if kinds.contains(&Kind::Cpu) { sys.refresh_cpu_usage(); }
-    if kinds.contains(&Kind::Mem) { sys.refresh_memory(); }
+    if kinds.contains(&Kind::Cpu) {
+        sys.refresh_cpu_usage();
+    }
+    if kinds.contains(&Kind::Mem) {
+        sys.refresh_memory();
+    }
 
     let mut networks_before: Vec<(String, u64, u64)> = Vec::new();
     if kinds.contains(&Kind::Net) {
         let nets = Networks::new_with_refreshed_list();
-        networks_before = nets.iter()
+        networks_before = nets
+            .iter()
             .map(|(n, d)| (n.clone(), d.total_received(), d.total_transmitted()))
             .collect();
     }
@@ -256,15 +281,25 @@ pub fn collect(
     let t0 = Instant::now();
     if need_sample {
         std::thread::sleep(Duration::from_millis(sample_ms));
-        if kinds.contains(&Kind::Cpu) { sys.refresh_cpu_usage(); }
+        if kinds.contains(&Kind::Cpu) {
+            sys.refresh_cpu_usage();
+        }
     }
     let elapsed = t0.elapsed().as_secs_f64();
 
     let mut snap = Snapshot {
-        timestamp: SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
-        cpu_usage: None, mem_used_bytes: None, mem_total_bytes: None, gpu_usage: None,
-        cpu_temp_c: None, gpu_temp_c: None,
-        disks: Vec::new(), networks: Vec::new(),
+        timestamp: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0),
+        cpu_usage: None,
+        mem_used_bytes: None,
+        mem_total_bytes: None,
+        gpu_usage: None,
+        cpu_temp_c: None,
+        gpu_temp_c: None,
+        disks: Vec::new(),
+        networks: Vec::new(),
     };
 
     if kinds.contains(&Kind::Cpu) {
@@ -289,7 +324,9 @@ pub fn collect(
         for d in disks.iter() {
             let mount = d.mount_point().to_string_lossy().into_owned();
             if let Some(want) = mounts {
-                if !want.iter().any(|w| w == &mount) { continue; }
+                if !want.iter().any(|w| w == &mount) {
+                    continue;
+                }
             }
             let total = d.total_space();
             snap.disks.push(DiskMetric {
@@ -304,15 +341,24 @@ pub fn collect(
         let nets = Networks::new_with_refreshed_list();
         for (name, d) in nets.iter() {
             if let Some(want) = ifaces {
-                if !want.iter().any(|w| w == name) { continue; }
+                if !want.iter().any(|w| w == name) {
+                    continue;
+                }
             }
             let (rx_total, tx_total) = (d.total_received(), d.total_transmitted());
             let rates = if need_sample && elapsed > 0.0 {
-                networks_before.iter().find(|(n, _, _)| n == name).map(|(_, rx0, tx0)| (
-                    rx_total.saturating_sub(*rx0) as f64 / elapsed,
-                    tx_total.saturating_sub(*tx0) as f64 / elapsed,
-                ))
-            } else { None };
+                networks_before
+                    .iter()
+                    .find(|(n, _, _)| n == name)
+                    .map(|(_, rx0, tx0)| {
+                        (
+                            rx_total.saturating_sub(*rx0) as f64 / elapsed,
+                            tx_total.saturating_sub(*tx0) as f64 / elapsed,
+                        )
+                    })
+            } else {
+                None
+            };
             snap.networks.push(NetMetric {
                 iface: name.clone(),
                 rx_bps: rates.map(|r| r.0),
@@ -330,30 +376,71 @@ pub fn fmt_bytes(n: u64) -> String {
     const UNITS: [&str; 6] = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
     let mut v = n as f64;
     let mut i = 0;
-    while v >= 1024.0 && i < UNITS.len() - 1 { v /= 1024.0; i += 1; }
-    if i == 0 { format!("{n} B") } else { format!("{v:.1} {}", UNITS[i]) }
+    while v >= 1024.0 && i < UNITS.len() - 1 {
+        v /= 1024.0;
+        i += 1;
+    }
+    if i == 0 {
+        format!("{n} B")
+    } else {
+        format!("{v:.1} {}", UNITS[i])
+    }
 }
 
 pub fn render_pretty(s: &Snapshot) -> String {
     let mut out = format!("ts={}", s.timestamp);
-    if let Some(c) = s.cpu_usage { out.push_str(&format!("\nCPU  {c:.1}%")); }
-    if let (Some(u), Some(t)) = (s.mem_used_bytes, s.mem_total_bytes) {
-        let pct = if t > 0 { u as f64 * 100.0 / t as f64 } else { 0.0 };
-        out.push_str(&format!("\nMEM  {} / {} ({pct:.1}%)", fmt_bytes(u), fmt_bytes(t)));
+    if let Some(c) = s.cpu_usage {
+        out.push_str(&format!("\nCPU  {c:.1}%"));
     }
-    if let Some(g) = s.gpu_usage { out.push_str(&format!("\nGPU0 {g:.1}%")); }
-    if let Some(t) = s.cpu_temp_c { out.push_str(&format!("\nTEMP CPU {t:.1}°C")); }
-    if let Some(t) = s.gpu_temp_c { out.push_str(&format!("\nTEMP GPU0 {t:.1}°C")); }
+    if let (Some(u), Some(t)) = (s.mem_used_bytes, s.mem_total_bytes) {
+        let pct = if t > 0 {
+            u as f64 * 100.0 / t as f64
+        } else {
+            0.0
+        };
+        out.push_str(&format!(
+            "\nMEM  {} / {} ({pct:.1}%)",
+            fmt_bytes(u),
+            fmt_bytes(t)
+        ));
+    }
+    if let Some(g) = s.gpu_usage {
+        out.push_str(&format!("\nGPU0 {g:.1}%"));
+    }
+    if let Some(t) = s.cpu_temp_c {
+        out.push_str(&format!("\nTEMP CPU {t:.1}°C"));
+    }
+    if let Some(t) = s.gpu_temp_c {
+        out.push_str(&format!("\nTEMP GPU0 {t:.1}°C"));
+    }
     for n in &s.networks {
         match (n.rx_bps, n.tx_bps) {
             (Some(rx), Some(tx)) => out.push_str(&format!(
-                "\nNET  {} rx {}/s tx {}/s", n.iface, fmt_bytes(rx as u64), fmt_bytes(tx as u64))),
-            _ => out.push_str(&format!("\nNET  {} rx {} tx {}", n.iface, fmt_bytes(n.rx_bytes_total), fmt_bytes(n.tx_bytes_total))),
+                "\nNET  {} rx {}/s tx {}/s",
+                n.iface,
+                fmt_bytes(rx as u64),
+                fmt_bytes(tx as u64)
+            )),
+            _ => out.push_str(&format!(
+                "\nNET  {} rx {} tx {}",
+                n.iface,
+                fmt_bytes(n.rx_bytes_total),
+                fmt_bytes(n.tx_bytes_total)
+            )),
         }
     }
     for d in &s.disks {
-        let pct = if d.total_bytes > 0 { d.used_bytes as f64 * 100.0 / d.total_bytes as f64 } else { 0.0 };
-        out.push_str(&format!("\nDISK {} {} / {} ({pct:.1}%)", d.mount, fmt_bytes(d.used_bytes), fmt_bytes(d.total_bytes)));
+        let pct = if d.total_bytes > 0 {
+            d.used_bytes as f64 * 100.0 / d.total_bytes as f64
+        } else {
+            0.0
+        };
+        out.push_str(&format!(
+            "\nDISK {} {} / {} ({pct:.1}%)",
+            d.mount,
+            fmt_bytes(d.used_bytes),
+            fmt_bytes(d.total_bytes)
+        ));
     }
     out
 }
@@ -402,11 +489,22 @@ mod tests {
             ("Package id 0".into(), 55.0),
         ];
         // Package (Intel) beats Tctl (AMD) beats Core
-        assert_eq!(pick_cpu_temp_sensor(&cands, None).unwrap().0, "Package id 0");
+        assert_eq!(
+            pick_cpu_temp_sensor(&cands, None).unwrap().0,
+            "Package id 0"
+        );
         // Explizites Label aus der Config gewinnt gegen den Score
-        assert_eq!(pick_cpu_temp_sensor(&cands, Some("Core 0")).unwrap().0, "Core 0");
+        assert_eq!(
+            pick_cpu_temp_sensor(&cands, Some("Core 0")).unwrap().0,
+            "Core 0"
+        );
         // Unknown label falls back to the best candidate
-        assert_eq!(pick_cpu_temp_sensor(&cands, Some("gibt-es-nicht")).unwrap().0, "Package id 0");
+        assert_eq!(
+            pick_cpu_temp_sensor(&cands, Some("gibt-es-nicht"))
+                .unwrap()
+                .0,
+            "Package id 0"
+        );
         assert!(pick_cpu_temp_sensor(&[], None).is_none());
 
         let amd: Vec<(String, f32)> = vec![("Tdie".into(), 45.0), ("Tctl".into(), 48.0)];
@@ -423,7 +521,11 @@ mod tests {
             gpu_usage: Some(33.0),
             cpu_temp_c: Some(61.5),
             gpu_temp_c: Some(47.0),
-            disks: vec![DiskMetric { mount: "/".into(), used_bytes: 512, total_bytes: 1024 }],
+            disks: vec![DiskMetric {
+                mount: "/".into(),
+                used_bytes: 512,
+                total_bytes: 1024,
+            }],
             networks: vec![NetMetric {
                 iface: "eno1".into(),
                 rx_bps: Some(2048.0),

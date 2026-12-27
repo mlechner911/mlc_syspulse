@@ -21,3 +21,6 @@ nvidia = ["syspulse-core/nvidia"]
 [profile.release]
 strip = true
 lto = true
+codegen-units = 1
+panic = "abort"
+opt-level = "s"

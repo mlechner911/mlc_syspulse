@@ -2,7 +2,9 @@ use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-fn default_max_storage_mb() -> u32 { 512 }
+fn default_max_storage_mb() -> u32 {
+    512
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
@@ -26,7 +28,9 @@ pub struct Meta {
     pub skipped_network_interfaces: Vec<String>,
 }
 
-fn d60() -> u64 { 60 }
+fn d60() -> u64 {
+    60
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Intervals {
@@ -43,10 +47,19 @@ pub struct Intervals {
     #[serde(default = "disk_default")]
     pub disk_secs: u64,
 }
-fn disk_default() -> u64 { 3600 }
+fn disk_default() -> u64 {
+    3600
+}
 impl Default for Intervals {
     fn default() -> Self {
-        Self { cpu_secs: 60, memory_secs: 60, gpu_secs: 60, network_secs: 60, temp_secs: 60, disk_secs: 3600 }
+        Self {
+            cpu_secs: 60,
+            memory_secs: 60,
+            gpu_secs: 60,
+            network_secs: 60,
+            temp_secs: 60,
+            disk_secs: 3600,
+        }
     }
 }
 
@@ -66,7 +79,13 @@ pub struct Targets {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { retention_days: 365, max_storage_mb: 512, intervals: Intervals::default(), targets: Targets::default(), meta: None }
+        Self {
+            retention_days: 365,
+            max_storage_mb: 512,
+            intervals: Intervals::default(),
+            targets: Targets::default(),
+            meta: None,
+        }
     }
 }
 

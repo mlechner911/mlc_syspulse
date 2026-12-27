@@ -88,17 +88,18 @@ pub fn run(
     let mut prev_net: HashMap<String, (u64, u64)> = HashMap::new();
     let mut last_flush = Instant::now();
 
-    let flush = |buffer: &mut Vec<Row>, storage: &Storage| -> Result<(), Box<dyn std::error::Error>> {
-        if buffer.is_empty() {
-            return Ok(());
-        }
-        let n = buffer.len();
-        storage.write_batch(buffer)?;
-        storage.flush()?;
-        buffer.clear();
-        eprintln!("syspulse daemon: flushed {n} points");
-        Ok(())
-    };
+    let flush =
+        |buffer: &mut Vec<Row>, storage: &Storage| -> Result<(), Box<dyn std::error::Error>> {
+            if buffer.is_empty() {
+                return Ok(());
+            }
+            let n = buffer.len();
+            storage.write_batch(buffer)?;
+            storage.flush()?;
+            buffer.clear();
+            eprintln!("syspulse daemon: flushed {n} points");
+            Ok(())
+        };
 
     while !stop.load(Ordering::SeqCst) {
         let tick_start = Instant::now();
@@ -109,7 +110,13 @@ pub fn run(
             .collect();
 
         if !due.is_empty() {
-            let snap = collect(&due, Some(&mounts), Some(&ifaces), SAMPLE_MS, cfg.targets.cpu_temp_sensor.as_deref());
+            let snap = collect(
+                &due,
+                Some(&mounts),
+                Some(&ifaces),
+                SAMPLE_MS,
+                cfg.targets.cpu_temp_sensor.as_deref(),
+            );
             buffer.extend(snapshot_to_rows(&snap, &mut prev_net));
             // Advance drift-free; skip missed ticks instead of catching up.
             let after = Instant::now();
@@ -121,12 +128,18 @@ pub fn run(
             }
         }
 
-        if last_flush.elapsed() >= Duration::from_secs(FLUSH_SECS) || buffer.len() >= MAX_BUFFER_ROWS {
+        if last_flush.elapsed() >= Duration::from_secs(FLUSH_SECS)
+            || buffer.len() >= MAX_BUFFER_ROWS
+        {
             flush(&mut buffer, &storage)?;
             last_flush = Instant::now();
         }
 
-        let next = schedules.iter().map(|s| s.next_at).min().expect("nicht leer");
+        let next = schedules
+            .iter()
+            .map(|s| s.next_at)
+            .min()
+            .expect("nicht leer");
         let sleep = next.saturating_duration_since(Instant::now());
         // Sleep in small chunks so SIGTERM/SIGINT is noticed promptly.
         let chunk = Duration::from_millis(200);

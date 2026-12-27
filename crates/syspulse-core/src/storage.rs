@@ -2,17 +2,20 @@ use crate::metrics::Snapshot;
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
-use tsink::{Config, Database, DataPoint, Label, Row, TimestampPrecision};
+use tsink::{Config, DataPoint, Database, Label, Row, TimestampPrecision};
 
 pub struct Storage {
     db: Database,
 }
 
 impl Storage {
-    pub fn open(path: &Path, retention_days: u32, max_storage_mb: u32) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn open(
+        path: &Path,
+        retention_days: u32,
+        max_storage_mb: u32,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         std::fs::create_dir_all(path)?;
-        let mut cfg = Config::new()
-            .with_timestamp_precision(TimestampPrecision::Seconds);
+        let mut cfg = Config::new().with_timestamp_precision(TimestampPrecision::Seconds);
         if retention_days > 0 {
             cfg = cfg.with_retention(Duration::from_secs(retention_days as u64 * 86_400));
         }
@@ -59,10 +62,7 @@ impl Storage {
 
 /// Snapshot → tsink rows per the data model.
 /// `prev_net`: iface → (rx_total, tx_total) vom letzten Tick; gespeichert wird das Delta.
-pub fn snapshot_to_rows(
-    snap: &Snapshot,
-    prev_net: &mut HashMap<String, (u64, u64)>,
-) -> Vec<Row> {
+pub fn snapshot_to_rows(snap: &Snapshot, prev_net: &mut HashMap<String, (u64, u64)>) -> Vec<Row> {
     let ts = snap.timestamp as i64;
     let mut rows = Vec::new();
     if let Some(v) = snap.cpu_usage {
@@ -93,7 +93,11 @@ pub fn snapshot_to_rows(
     }
     for n in &snap.networks {
         // First tick per iface: no delta possible → just remember the counter.
-        let Some((rx0, tx0)) = prev_net.insert(n.iface.clone(), (n.rx_bytes_total, n.tx_bytes_total)) else { continue };
+        let Some((rx0, tx0)) =
+            prev_net.insert(n.iface.clone(), (n.rx_bytes_total, n.tx_bytes_total))
+        else {
+            continue;
+        };
         rows.push(Row::with_labels(
             "net_rx_bytes",
             vec![Label::new("iface", n.iface.clone())],
@@ -107,8 +111,16 @@ pub fn snapshot_to_rows(
     }
     for d in &snap.disks {
         let labels = vec![Label::new("mount", d.mount.clone())];
-        rows.push(Row::with_labels("disk_used_bytes", labels.clone(), DataPoint::new(ts, d.used_bytes)));
-        rows.push(Row::with_labels("disk_total_bytes", labels, DataPoint::new(ts, d.total_bytes)));
+        rows.push(Row::with_labels(
+            "disk_used_bytes",
+            labels.clone(),
+            DataPoint::new(ts, d.used_bytes),
+        ));
+        rows.push(Row::with_labels(
+            "disk_total_bytes",
+            labels,
+            DataPoint::new(ts, d.total_bytes),
+        ));
     }
     rows
 }
@@ -128,7 +140,11 @@ mod tests {
             gpu_usage: Some(33.0),
             cpu_temp_c: Some(61.0),
             gpu_temp_c: Some(47.0),
-            disks: vec![DiskMetric { mount: "/".into(), used_bytes: 512, total_bytes: 1024 }],
+            disks: vec![DiskMetric {
+                mount: "/".into(),
+                used_bytes: 512,
+                total_bytes: 1024,
+            }],
             networks: vec![NetMetric {
                 iface: "eno1".into(),
                 rx_bps: None,
@@ -152,7 +168,10 @@ mod tests {
         assert_eq!(gpu.labels(), &[Label::new("gpu", "0")]);
         let temp_gpu = find("temp_gpu_c").unwrap();
         assert_eq!(temp_gpu.labels(), &[Label::new("gpu", "0")]);
-        assert_eq!(find("disk_used_bytes").unwrap().labels(), &[Label::new("mount", "/")]);
+        assert_eq!(
+            find("disk_used_bytes").unwrap().labels(),
+            &[Label::new("mount", "/")]
+        );
         // First tick: no net delta possible
         assert!(find("net_rx_bytes").is_none());
         assert!(find("net_tx_bytes").is_none());

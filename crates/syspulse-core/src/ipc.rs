@@ -14,9 +14,16 @@ use std::path::PathBuf;
 use tsink::Database;
 
 pub const ALL_METRICS: &[&str] = &[
-    "cpu_usage", "mem_used_bytes", "mem_total_bytes", "gpu_usage",
-    "net_rx_bytes", "net_tx_bytes", "disk_used_bytes", "disk_total_bytes",
-    "temp_cpu_c", "temp_gpu_c",
+    "cpu_usage",
+    "mem_used_bytes",
+    "mem_total_bytes",
+    "gpu_usage",
+    "net_rx_bytes",
+    "net_tx_bytes",
+    "disk_used_bytes",
+    "disk_total_bytes",
+    "temp_cpu_c",
+    "temp_gpu_c",
 ];
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -124,7 +131,11 @@ pub fn serve(
                                 Ok(())
                             });
                             if let Err(e) = res {
-                                let _ = writeln!(stream, "{}", serde_json::json!({ "error": e.to_string() }));
+                                let _ = writeln!(
+                                    stream,
+                                    "{}",
+                                    serde_json::json!({ "error": e.to_string() })
+                                );
                             }
                         }
                     }
@@ -152,11 +163,11 @@ pub fn serve(
     use std::io::{Read as _, Write as _};
     use std::os::windows::io::FromRawHandle as _;
     use std::sync::atomic::Ordering;
+    use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
     use windows::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
     };
-    use windows::core::PCWSTR;
 
     eprintln!("syspulse daemon: IPC {PIPE_NAME}");
     Some(std::thread::spawn(move || {
@@ -235,12 +246,18 @@ fn ipc_available() -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::net::UnixStream;
-        let Some(path) = config::socket_path() else { return false };
+        let Some(path) = config::socket_path() else {
+            return false;
+        };
         return UnixStream::connect(&path).is_ok();
     }
     #[cfg(windows)]
     {
-        return std::fs::OpenOptions::new().read(true).write(true).open(PIPE_NAME).is_ok();
+        return std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(PIPE_NAME)
+            .is_ok();
     }
     #[allow(unreachable_code)]
     false
@@ -257,7 +274,9 @@ where
     #[cfg(unix)]
     {
         use std::os::unix::net::UnixStream;
-        let Some(path) = config::socket_path() else { return Ok(None) };
+        let Some(path) = config::socket_path() else {
+            return Ok(None);
+        };
         let mut stream = match UnixStream::connect(&path) {
             Ok(s) => s,
             Err(_) => return Ok(None),
@@ -274,7 +293,11 @@ where
     }
     #[cfg(windows)]
     {
-        let stream = match std::fs::OpenOptions::new().read(true).write(true).open(PIPE_NAME) {
+        let stream = match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(PIPE_NAME)
+        {
             Ok(s) => s,
             Err(_) => return Ok(None),
         };
@@ -292,9 +315,16 @@ where
     Ok(None)
 }
 
-fn open_storage(data_dir: Option<PathBuf>) -> Result<crate::storage::Storage, Box<dyn std::error::Error>> {
-    let cfg = config::config_path()
-        .and_then(|p| if p.exists() { config::Config::load(&p).ok() } else { None });
+fn open_storage(
+    data_dir: Option<PathBuf>,
+) -> Result<crate::storage::Storage, Box<dyn std::error::Error>> {
+    let cfg = config::config_path().and_then(|p| {
+        if p.exists() {
+            config::Config::load(&p).ok()
+        } else {
+            None
+        }
+    });
     let retention_days = cfg.as_ref().map(|c| c.retention_days).unwrap_or(365);
     let max_storage_mb = cfg.as_ref().map(|c| c.max_storage_mb).unwrap_or(512);
     let path = data_dir
@@ -312,23 +342,43 @@ fn live_points(metrics: &[String]) -> Vec<Point> {
 
     let want = |m: &str| metrics.iter().any(|x| x == m);
     let mut kinds: HashSet<Kind> = HashSet::new();
-    if want("cpu_usage") { kinds.insert(Kind::Cpu); }
-    if want("mem_used_bytes") || want("mem_total_bytes") { kinds.insert(Kind::Mem); }
-    if want("gpu_usage") { kinds.insert(Kind::Gpu); }
-    if want("net_rx_bytes") || want("net_tx_bytes") { kinds.insert(Kind::Net); }
-    if want("disk_used_bytes") || want("disk_total_bytes") { kinds.insert(Kind::Disk); }
-    if want("temp_cpu_c") || want("temp_gpu_c") { kinds.insert(Kind::Temp); }
+    if want("cpu_usage") {
+        kinds.insert(Kind::Cpu);
+    }
+    if want("mem_used_bytes") || want("mem_total_bytes") {
+        kinds.insert(Kind::Mem);
+    }
+    if want("gpu_usage") {
+        kinds.insert(Kind::Gpu);
+    }
+    if want("net_rx_bytes") || want("net_tx_bytes") {
+        kinds.insert(Kind::Net);
+    }
+    if want("disk_used_bytes") || want("disk_total_bytes") {
+        kinds.insert(Kind::Disk);
+    }
+    if want("temp_cpu_c") || want("temp_gpu_c") {
+        kinds.insert(Kind::Temp);
+    }
     if kinds.is_empty() {
         return Vec::new();
     }
 
     let cfg = config::config_path().and_then(|p| {
-        if p.exists() { config::Config::load(&p).ok() } else { None }
+        if p.exists() {
+            config::Config::load(&p).ok()
+        } else {
+            None
+        }
     });
-    let mounts = cfg.as_ref().filter(|c| !c.targets.disks.is_empty())
+    let mounts = cfg
+        .as_ref()
+        .filter(|c| !c.targets.disks.is_empty())
         .map(|c| c.targets.disks.clone())
         .unwrap_or_else(crate::detect::detect_disks);
-    let ifaces = cfg.as_ref().filter(|c| !c.targets.network_interfaces.is_empty())
+    let ifaces = cfg
+        .as_ref()
+        .filter(|c| !c.targets.network_interfaces.is_empty())
         .map(|c| c.targets.network_interfaces.clone())
         .unwrap_or_else(crate::detect::detect_network_interfaces);
     let net_interval = cfg.as_ref().map(|c| c.intervals.network_secs).unwrap_or(60) as f64;
@@ -338,32 +388,74 @@ fn live_points(metrics: &[String]) -> Vec<Point> {
         Some(&mounts),
         Some(&ifaces),
         250,
-        cfg.as_ref().and_then(|c| c.targets.cpu_temp_sensor.as_deref()),
+        cfg.as_ref()
+            .and_then(|c| c.targets.cpu_temp_sensor.as_deref()),
     );
     let ts = snap.timestamp as i64;
     let mut out = Vec::new();
     let mut push = |metric: &str, labels: BTreeMap<String, String>, value: f64| {
         if want(metric) {
-            out.push(Point { metric: metric.to_string(), labels, timestamp: ts, value });
+            out.push(Point {
+                metric: metric.to_string(),
+                labels,
+                timestamp: ts,
+                value,
+            });
         }
     };
-    if let Some(v) = snap.cpu_usage { push("cpu_usage", BTreeMap::new(), v as f64); }
-    if let Some(v) = snap.mem_used_bytes { push("mem_used_bytes", BTreeMap::new(), v as f64); }
-    if let Some(v) = snap.mem_total_bytes { push("mem_total_bytes", BTreeMap::new(), v as f64); }
-    if let Some(v) = snap.gpu_usage { push("gpu_usage", BTreeMap::from([("gpu".into(), "0".into())]), v as f64); }
-    if let Some(v) = snap.cpu_temp_c { push("temp_cpu_c", BTreeMap::new(), v as f64); }
-    if let Some(v) = snap.gpu_temp_c { push("temp_gpu_c", BTreeMap::from([("gpu".into(), "0".into())]), v as f64); }
+    if let Some(v) = snap.cpu_usage {
+        push("cpu_usage", BTreeMap::new(), v as f64);
+    }
+    if let Some(v) = snap.mem_used_bytes {
+        push("mem_used_bytes", BTreeMap::new(), v as f64);
+    }
+    if let Some(v) = snap.mem_total_bytes {
+        push("mem_total_bytes", BTreeMap::new(), v as f64);
+    }
+    if let Some(v) = snap.gpu_usage {
+        push(
+            "gpu_usage",
+            BTreeMap::from([("gpu".into(), "0".into())]),
+            v as f64,
+        );
+    }
+    if let Some(v) = snap.cpu_temp_c {
+        push("temp_cpu_c", BTreeMap::new(), v as f64);
+    }
+    if let Some(v) = snap.gpu_temp_c {
+        push(
+            "temp_gpu_c",
+            BTreeMap::from([("gpu".into(), "0".into())]),
+            v as f64,
+        );
+    }
     for n in &snap.networks {
         if let Some(rx) = n.rx_bps {
-            push("net_rx_bytes", BTreeMap::from([("iface".into(), n.iface.clone())]), rx * net_interval);
+            push(
+                "net_rx_bytes",
+                BTreeMap::from([("iface".into(), n.iface.clone())]),
+                rx * net_interval,
+            );
         }
         if let Some(tx) = n.tx_bps {
-            push("net_tx_bytes", BTreeMap::from([("iface".into(), n.iface.clone())]), tx * net_interval);
+            push(
+                "net_tx_bytes",
+                BTreeMap::from([("iface".into(), n.iface.clone())]),
+                tx * net_interval,
+            );
         }
     }
     for d in &snap.disks {
-        push("disk_used_bytes", BTreeMap::from([("mount".into(), d.mount.clone())]), d.used_bytes as f64);
-        push("disk_total_bytes", BTreeMap::from([("mount".into(), d.mount.clone())]), d.total_bytes as f64);
+        push(
+            "disk_used_bytes",
+            BTreeMap::from([("mount".into(), d.mount.clone())]),
+            d.used_bytes as f64,
+        );
+        push(
+            "disk_total_bytes",
+            BTreeMap::from([("mount".into(), d.mount.clone())]),
+            d.total_bytes as f64,
+        );
     }
     out
 }
@@ -385,16 +477,18 @@ pub fn run_export(
     let from = match (since, &last) {
         (Some(s), _) => s,
         (None, Some(d)) => {
-            let dur = humantime::parse_duration(d)
-                .map_err(|e| -> Box<dyn std::error::Error> { format!("--last '{d}': {e}").into() })?;
+            let dur = humantime::parse_duration(d).map_err(|e| -> Box<dyn std::error::Error> {
+                format!("--last '{d}': {e}").into()
+            })?;
             now - dur.as_secs() as i64
         }
         (None, None) => now - 86_400,
     };
     let bucket_secs: Option<i64> = match &bucket {
         Some(b) => {
-            let d = humantime::parse_duration(b)
-                .map_err(|e| -> Box<dyn std::error::Error> { format!("--bucket '{b}': {e}").into() })?;
+            let d = humantime::parse_duration(b).map_err(|e| -> Box<dyn std::error::Error> {
+                format!("--bucket '{b}': {e}").into()
+            })?;
             if d.as_secs() == 0 {
                 return Err("--bucket must be > 0".into());
             }
@@ -414,19 +508,31 @@ pub fn run_export(
 
     // Streaming: Punkte werden einzeln durchgereicht, nie als Gesamtliste im RAM gehalten.
     // Live points (small list) double as the dedup key for the same second.
-    let live: Vec<Point> = if include_now { live_points(&req.metrics) } else { Vec::new() };
-    let live_keys: std::collections::HashSet<(String, BTreeMap<String, String>, i64)> =
-        live.iter().map(|p| (p.metric.clone(), p.labels.clone(), p.timestamp)).collect();
-    let is_live_dup = |pt: &Point| {
-        live_keys.contains(&(pt.metric.clone(), pt.labels.clone(), pt.timestamp))
+    let live: Vec<Point> = if include_now {
+        live_points(&req.metrics)
+    } else {
+        Vec::new()
     };
+    let live_keys: std::collections::HashSet<(String, BTreeMap<String, String>, i64)> = live
+        .iter()
+        .map(|p| (p.metric.clone(), p.labels.clone(), p.timestamp))
+        .collect();
+    let is_live_dup =
+        |pt: &Point| live_keys.contains(&(pt.metric.clone(), pt.labels.clone(), pt.timestamp));
 
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
     let write_point = |out: &mut dyn Write, pt: &Point| -> Result<(), Box<dyn std::error::Error>> {
         if csv {
             let labels: Vec<String> = pt.labels.iter().map(|(k, v)| format!("{k}={v}")).collect();
-            writeln!(out, "{},{},{},{}", pt.metric, labels.join(";"), pt.timestamp, fmt_value(pt.value))?;
+            writeln!(
+                out,
+                "{},{},{},{}",
+                pt.metric,
+                labels.join(";"),
+                pt.timestamp,
+                fmt_value(pt.value)
+            )?;
         } else {
             writeln!(out, "{}", serde_json::to_string(pt)?)?;
         }
@@ -446,29 +552,43 @@ pub fn run_export(
 
     if let Some(bucket_secs) = bucket_secs {
         // Aggregation in-stream: RAM ~ buckets × series, independent of point count
-        let mut buckets: BTreeMap<(String, BTreeMap<String, String>, i64), (f64, u64)> = BTreeMap::new();
+        type BucketKey = (String, BTreeMap<String, String>, i64);
+        let mut buckets: BTreeMap<BucketKey, (f64, u64)> = BTreeMap::new();
         {
-            let add = |pt: Point, buckets: &mut BTreeMap<(String, BTreeMap<String, String>, i64), (f64, u64)>| {
+            let add = |pt: Point, buckets: &mut BTreeMap<BucketKey, (f64, u64)>| {
                 let start = pt.timestamp - pt.timestamp.rem_euclid(bucket_secs);
-                let e = buckets.entry((pt.metric, pt.labels, start)).or_insert((0.0, 0));
+                let e = buckets
+                    .entry((pt.metric, pt.labels, start))
+                    .or_insert((0.0, 0));
                 e.0 += pt.value;
                 e.1 += 1;
             };
             if via_ipc {
                 stream_via_ipc(&req, &mut |pt| {
-                    if !is_live_dup(&pt) { add(pt, &mut buckets); }
+                    if !is_live_dup(&pt) {
+                        add(pt, &mut buckets);
+                    }
                     Ok(())
                 })?;
             } else if let Some(storage) = &direct_storage {
                 stream_points(&storage.database(), &req, &mut |pt| {
-                    if !is_live_dup(&pt) { add(pt, &mut buckets); }
+                    if !is_live_dup(&pt) {
+                        add(pt, &mut buckets);
+                    }
                     Ok(())
                 })?;
             }
-            for pt in live { add(pt, &mut buckets); }
+            for pt in live {
+                add(pt, &mut buckets);
+            }
         }
         for ((metric, labels, timestamp), (sum, n)) in &buckets {
-            let pt = Point { metric: metric.clone(), labels: labels.clone(), timestamp: *timestamp, value: sum / *n as f64 };
+            let pt = Point {
+                metric: metric.clone(),
+                labels: labels.clone(),
+                timestamp: *timestamp,
+                value: sum / *n as f64,
+            };
             write_point(&mut out, &pt)?;
         }
     } else {
@@ -477,15 +597,23 @@ pub fn run_export(
         metrics.sort();
         metrics.dedup();
         for m in &metrics {
-            let sub = Request { metrics: vec![m.clone()], from: req.from, to: req.to };
+            let sub = Request {
+                metrics: vec![m.clone()],
+                from: req.from,
+                to: req.to,
+            };
             if via_ipc {
                 stream_via_ipc(&sub, &mut |pt| {
-                    if !is_live_dup(&pt) { write_point(&mut out, &pt)?; }
+                    if !is_live_dup(&pt) {
+                        write_point(&mut out, &pt)?;
+                    }
                     Ok(())
                 })?;
             } else if let Some(storage) = &direct_storage {
                 stream_points(&storage.database(), &sub, &mut |pt| {
-                    if !is_live_dup(&pt) { write_point(&mut out, &pt)?; }
+                    if !is_live_dup(&pt) {
+                        write_point(&mut out, &pt)?;
+                    }
                     Ok(())
                 })?;
             }
@@ -525,10 +653,9 @@ mod tests {
 
     #[test]
     fn parse_point_line_ok_and_error() {
-        let p = parse_point_line(
-            r#"{"metric":"cpu_usage","labels":{},"timestamp":100,"value":12.5}"#,
-        )
-        .unwrap();
+        let p =
+            parse_point_line(r#"{"metric":"cpu_usage","labels":{},"timestamp":100,"value":12.5}"#)
+                .unwrap();
         assert_eq!(p.metric, "cpu_usage");
         assert_eq!(p.timestamp, 100);
         assert_eq!(p.value, 12.5);
@@ -541,9 +668,12 @@ mod tests {
     fn stream_points_from_in_memory_db() {
         let db = Database::in_memory().unwrap();
         let eth = [Label::new("iface", "eno1")];
-        db.insert_labeled("net_rx_bytes", &eth, 100, 1000_u64).unwrap();
-        db.insert_labeled("net_rx_bytes", &eth, 200, 1500_u64).unwrap();
-        db.insert_labeled("net_rx_bytes", &eth, 300, 9999_u64).unwrap(); // outside the range
+        db.insert_labeled("net_rx_bytes", &eth, 100, 1000_u64)
+            .unwrap();
+        db.insert_labeled("net_rx_bytes", &eth, 200, 1500_u64)
+            .unwrap();
+        db.insert_labeled("net_rx_bytes", &eth, 300, 9999_u64)
+            .unwrap(); // outside the range
         db.insert("cpu_usage", 150, 42.5_f64).unwrap();
 
         let req = Request {
@@ -572,7 +702,11 @@ mod tests {
     fn stream_points_empty_range_is_ok() {
         let db = Database::in_memory().unwrap();
         db.insert("cpu_usage", 10, 1.0_f64).unwrap();
-        let req = Request { metrics: vec!["cpu_usage".into()], from: 500, to: 100 };
+        let req = Request {
+            metrics: vec!["cpu_usage".into()],
+            from: 500,
+            to: 100,
+        };
         let mut count = 0;
         stream_points(&db, &req, &mut |_| {
             count += 1;

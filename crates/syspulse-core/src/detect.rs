@@ -2,9 +2,26 @@ use crate::config::{Config, Intervals, Targets};
 use sysinfo::{Disks, Networks};
 
 const PSEUDO_FS: &[&str] = &[
-    "tmpfs", "devtmpfs", "overlay", "squashfs", "proc", "sysfs", "cgroup", "cgroup2",
-    "debugfs", "tracefs", "securityfs", "pstore", "bpf", "configfs", "fusectl", "mqueue",
-    "devpts", "ramfs", "autofs", "rpc_pipefs",
+    "tmpfs",
+    "devtmpfs",
+    "overlay",
+    "squashfs",
+    "proc",
+    "sysfs",
+    "cgroup",
+    "cgroup2",
+    "debugfs",
+    "tracefs",
+    "securityfs",
+    "pstore",
+    "bpf",
+    "configfs",
+    "fusectl",
+    "mqueue",
+    "devpts",
+    "ramfs",
+    "autofs",
+    "rpc_pipefs",
 ];
 
 const VIRTUAL_PREFIXES: &[&str] = &["docker", "veth", "br-", "tun", "tap", "wg", "virbr"];
@@ -98,9 +115,9 @@ fn select_networks(signals: &[NicSignals]) -> (Vec<String>, Vec<String>) {
     if signals.is_empty() {
         return (names, Vec::new());
     }
-    let any_signal = signals.iter().any(|s| {
-        s.link_up.is_some() || s.has_ip || s.is_default_route
-    });
+    let any_signal = signals
+        .iter()
+        .any(|s| s.link_up.is_some() || s.has_ip || s.is_default_route);
     if !any_signal {
         return (names, Vec::new());
     }
@@ -212,7 +229,9 @@ fn interfaces_with_ip() -> std::collections::HashMap<String, bool> {
         while !cur.is_null() {
             let ifa = &*cur;
             if !ifa.ifa_addr.is_null() {
-                let name = std::ffi::CStr::from_ptr(ifa.ifa_name).to_string_lossy().into_owned();
+                let name = std::ffi::CStr::from_ptr(ifa.ifa_name)
+                    .to_string_lossy()
+                    .into_owned();
                 let family = (*ifa.ifa_addr).sa_family as libc::c_int;
                 let non_loopback = if family == libc::AF_INET {
                     let sin = &*(ifa.ifa_addr as *const libc::sockaddr_in);
@@ -323,8 +342,7 @@ fn windows_signals_build() -> std::collections::HashMap<String, WinSignals> {
     use std::collections::HashMap;
     use windows::Win32::NetworkManagement::IpHelper::{
         FreeMibTable, GetAdaptersAddresses, GetIfTable2, GetIpForwardTable2,
-        MIB_IF_TABLE2, MIB_IPFORWARD_TABLE2, IP_ADAPTER_ADDRESSES_LH,
-        GET_ADAPTERS_ADDRESSES_FLAGS,
+        GET_ADAPTERS_ADDRESSES_FLAGS, IP_ADAPTER_ADDRESSES_LH, MIB_IF_TABLE2, MIB_IPFORWARD_TABLE2,
     };
     use windows::Win32::Networking::WinSock::{AF_INET, AF_INET6};
 
@@ -338,11 +356,23 @@ fn windows_signals_build() -> std::collections::HashMap<String, WinSignals> {
             let t = &*table;
             let rows = std::slice::from_raw_parts(t.Table.as_ptr(), t.NumEntries as usize);
             for row in rows {
-                let pos = row.Alias.iter().position(|&c| c == 0).unwrap_or(row.Alias.len());
-                let Ok(alias) = String::from_utf16(&row.Alias[..pos]) else { continue };
+                let pos = row
+                    .Alias
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(row.Alias.len());
+                let Ok(alias) = String::from_utf16(&row.Alias[..pos]) else {
+                    continue;
+                };
                 let up = row.OperStatus.0 == 1; // IfOperStatusUp
                 alias_by_luid.insert(row.InterfaceLuid.Value, alias.clone());
-                by_alias.insert(alias, WinSignals { link_up: Some(up), ..Default::default() });
+                by_alias.insert(
+                    alias,
+                    WinSignals {
+                        link_up: Some(up),
+                        ..Default::default()
+                    },
+                );
             }
             FreeMibTable(table as *const _);
         }
@@ -353,11 +383,23 @@ fn windows_signals_build() -> std::collections::HashMap<String, WinSignals> {
         let _ = GetAdaptersAddresses(0, GET_ADAPTERS_ADDRESSES_FLAGS(0), None, None, &mut size);
         let mut buf = vec![0u8; size as usize];
         let mut ptr = buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH;
-        let mut rc = GetAdaptersAddresses(0, GET_ADAPTERS_ADDRESSES_FLAGS(0), None, Some(ptr), &mut size);
+        let mut rc = GetAdaptersAddresses(
+            0,
+            GET_ADAPTERS_ADDRESSES_FLAGS(0),
+            None,
+            Some(ptr),
+            &mut size,
+        );
         if rc == 111 {
             buf = vec![0u8; size as usize];
             ptr = buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH;
-            rc = GetAdaptersAddresses(0, GET_ADAPTERS_ADDRESSES_FLAGS(0), None, Some(ptr), &mut size);
+            rc = GetAdaptersAddresses(
+                0,
+                GET_ADAPTERS_ADDRESSES_FLAGS(0),
+                None,
+                Some(ptr),
+                &mut size,
+            );
         }
         if rc == 0 {
             let mut cur = ptr;
@@ -451,7 +493,12 @@ mod tests {
     use super::*;
 
     fn nic(name: &str, link_up: Option<bool>, has_ip: bool, is_default_route: bool) -> NicSignals {
-        NicSignals { name: name.to_string(), link_up, has_ip, is_default_route }
+        NicSignals {
+            name: name.to_string(),
+            link_up,
+            has_ip,
+            is_default_route,
+        }
     }
 
     #[test]
@@ -480,10 +527,7 @@ mod tests {
 
     #[test]
     fn no_signals_anywhere_keeps_everything() {
-        let signals = vec![
-            nic("a", None, false, false),
-            nic("b", None, false, false),
-        ];
+        let signals = vec![nic("a", None, false, false), nic("b", None, false, false)];
         let (selected, skipped) = select_networks(&signals);
         assert_eq!(selected, vec!["a".to_string(), "b".to_string()]);
         assert!(skipped.is_empty());
@@ -517,7 +561,9 @@ mod tests {
 
     #[test]
     fn pseudo_filesystems() {
-        for fs in ["tmpfs", "overlay", "squashfs", "proc", "sysfs", "devtmpfs", "cgroup2"] {
+        for fs in [
+            "tmpfs", "overlay", "squashfs", "proc", "sysfs", "devtmpfs", "cgroup2",
+        ] {
             assert!(is_pseudo(fs), "{fs} sollte pseudo sein");
         }
         assert!(!is_pseudo("ext4"));

@@ -84,7 +84,12 @@ enum Command {
     },
 }
 
-fn run_detect(force: bool, json: bool, output: Option<PathBuf>, include_down: bool) -> Result<(), Box<dyn std::error::Error>> {
+fn run_detect(
+    force: bool,
+    json: bool,
+    output: Option<PathBuf>,
+    include_down: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut cfg = detect::detect();
     if include_down {
         cfg.targets.network_interfaces = detect::detect_physical_network_interfaces();
@@ -134,25 +139,38 @@ fn run_now(
     let kinds: std::collections::HashSet<metrics::Kind> = if only.is_empty() {
         metrics::Kind::all()
     } else {
-        only.iter().map(|s| metrics::Kind::parse(s)).collect::<Result<_, _>>()
+        only.iter()
+            .map(|s| metrics::Kind::parse(s))
+            .collect::<Result<_, _>>()
             .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?
     };
 
     // A present config restricts targets; explicit --disk/--net win.
     let cfg = config::config_path().and_then(|p| {
-        if p.exists() { config::Config::load(&p).ok() } else { None }
+        if p.exists() {
+            config::Config::load(&p).ok()
+        } else {
+            None
+        }
     });
     let mount_filter: Option<Vec<String>> = if !disks.is_empty() {
         Some(disks)
-    } else if let Some(list) = cfg.as_ref().filter(|c| !c.targets.disks.is_empty()).map(|c| c.targets.disks.clone()) {
+    } else if let Some(list) = cfg
+        .as_ref()
+        .filter(|c| !c.targets.disks.is_empty())
+        .map(|c| c.targets.disks.clone())
+    {
         Some(list)
     } else {
         Some(detect::detect_disks()) // stateless: live detection like `detect`
     };
     let iface_filter: Option<Vec<String>> = if !nets.is_empty() {
         Some(nets)
-    } else if let Some(list) = cfg.as_ref().filter(|c| !c.targets.network_interfaces.is_empty())
-        .map(|c| c.targets.network_interfaces.clone()) {
+    } else if let Some(list) = cfg
+        .as_ref()
+        .filter(|c| !c.targets.network_interfaces.is_empty())
+        .map(|c| c.targets.network_interfaces.clone())
+    {
         Some(list)
     } else {
         Some(detect::detect_network_interfaces())
@@ -163,7 +181,8 @@ fn run_now(
         mount_filter.as_deref(),
         iface_filter.as_deref(),
         sample_ms,
-        cfg.as_ref().and_then(|c| c.targets.cpu_temp_sensor.as_deref()),
+        cfg.as_ref()
+            .and_then(|c| c.targets.cpu_temp_sensor.as_deref()),
     );
     if pretty {
         println!("{}", metrics::render_pretty(&snap));
@@ -176,12 +195,30 @@ fn run_now(
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
-        Command::Detect { force, json, output, include_down } => run_detect(force, json, output, include_down),
-        Command::Now { only, disks, nets, pretty, json, sample_ms } =>
-            run_now(only, disks, nets, pretty, json, sample_ms),
+        Command::Detect {
+            force,
+            json,
+            output,
+            include_down,
+        } => run_detect(force, json, output, include_down),
+        Command::Now {
+            only,
+            disks,
+            nets,
+            pretty,
+            json,
+            sample_ms,
+        } => run_now(only, disks, nets, pretty, json, sample_ms),
         Command::Daemon { config, data_dir } => daemon::run(config, data_dir),
-        Command::Export { since, last, metric, bucket, csv, include_now, data_dir } =>
-            ipc::run_export(since, last, metric, bucket, csv, include_now, data_dir),
+        Command::Export {
+            since,
+            last,
+            metric,
+            bucket,
+            csv,
+            include_now,
+            data_dir,
+        } => ipc::run_export(since, last, metric, bucket, csv, include_now, data_dir),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
