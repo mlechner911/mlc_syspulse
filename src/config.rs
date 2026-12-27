@@ -94,3 +94,51 @@ impl Config {
         Ok(toml::from_str(&s)?)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_when_fields_missing() {
+        let cfg: Config = toml::from_str("retention_days = 30\n").unwrap();
+        assert_eq!(cfg.retention_days, 30);
+        assert_eq!(cfg.max_storage_mb, 512);
+        assert_eq!(cfg.intervals.cpu_secs, 60);
+        assert_eq!(cfg.intervals.memory_secs, 60);
+        assert_eq!(cfg.intervals.gpu_secs, 60);
+        assert_eq!(cfg.intervals.network_secs, 60);
+        assert_eq!(cfg.intervals.temp_secs, 60);
+        assert_eq!(cfg.intervals.disk_secs, 3600);
+        assert!(cfg.targets.disks.is_empty());
+        assert!(!cfg.targets.gpu);
+        assert!(cfg.targets.cpu_temp_sensor.is_none());
+    }
+
+    #[test]
+    fn explicit_values_win_over_defaults() {
+        let cfg: Config = toml::from_str(
+            "retention_days = 7\nmax_storage_mb = 0\n[intervals]\ncpu_secs = 5\ndisk_secs = 9\n\
+             [targets]\ndisks = [\"/\"]\nnetwork_interfaces = [\"eno1\"]\ngpu = true\ncpu_temp_sensor = \"Tctl\"\n",
+        )
+        .unwrap();
+        assert_eq!(cfg.max_storage_mb, 0);
+        assert_eq!(cfg.intervals.cpu_secs, 5);
+        assert_eq!(cfg.intervals.disk_secs, 9);
+        assert_eq!(cfg.intervals.memory_secs, 60); // untouched field keeps default
+        assert_eq!(cfg.targets.disks, vec!["/".to_string()]);
+        assert!(cfg.targets.gpu);
+        assert_eq!(cfg.targets.cpu_temp_sensor.as_deref(), Some("Tctl"));
+    }
+
+    #[test]
+    fn roundtrip_and_sensor_omitted_when_none() {
+        let cfg = Config::default();
+        let text = toml::to_string(&cfg).unwrap();
+        assert!(text.contains("max_storage_mb = 512"));
+        assert!(!text.contains("cpu_temp_sensor")); // skip_serializing_if
+        let back: Config = toml::from_str(&text).unwrap();
+        assert_eq!(back.retention_days, 365);
+        assert_eq!(back.intervals.temp_secs, 60);
+    }
+}

@@ -112,3 +112,61 @@ pub fn snapshot_to_rows(
     }
     rows
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::metrics::{DiskMetric, NetMetric};
+    use std::collections::HashMap;
+
+    fn sample(rx: u64, tx: u64) -> Snapshot {
+        Snapshot {
+            timestamp: 1000,
+            cpu_usage: Some(12.5),
+            mem_used_bytes: Some(2048),
+            mem_total_bytes: Some(4096),
+            gpu_usage: Some(33.0),
+            cpu_temp_c: Some(61.0),
+            gpu_temp_c: Some(47.0),
+            disks: vec![DiskMetric { mount: "/".into(), used_bytes: 512, total_bytes: 1024 }],
+            networks: vec![NetMetric {
+                iface: "eno1".into(),
+                rx_bps: None,
+                tx_bps: None,
+                rx_bytes_total: rx,
+                tx_bytes_total: tx,
+            }],
+        }
+    }
+
+    #[test]
+    fn snapshot_maps_to_rows_with_labels() {
+        let mut prev = HashMap::new();
+        let rows = snapshot_to_rows(&sample(1000, 2000), &mut prev);
+        let find = |m: &str| rows.iter().find(|r| r.metric() == m);
+        assert!(find("cpu_usage").is_some());
+        assert!(find("mem_used_bytes").is_some());
+        assert!(find("mem_total_bytes").is_some());
+        assert!(find("temp_cpu_c").is_some());
+        let gpu = find("gpu_usage").unwrap();
+        assert_eq!(gpu.labels(), &[Label::new("gpu", "0")]);
+        let temp_gpu = find("temp_gpu_c").unwrap();
+        assert_eq!(temp_gpu.labels(), &[Label::new("gpu", "0")]);
+        assert_eq!(find("disk_used_bytes").unwrap().labels(), &[Label::new("mount", "/")]);
+        // Erster Tick: kein Netz-Delta möglich
+        assert!(find("net_rx_bytes").is_none());
+        assert!(find("net_tx_bytes").is_none());
+    }
+
+    #[test]
+    fn net_delta_from_second_tick_on() {
+        let mut prev = HashMap::new();
+        let _ = snapshot_to_rows(&sample(1000, 2000), &mut prev);
+        let rows = snapshot_to_rows(&sample(1500, 2600), &mut prev);
+        let rx = rows.iter().find(|r| r.metric() == "net_rx_bytes").unwrap();
+        let tx = rows.iter().find(|r| r.metric() == "net_tx_bytes").unwrap();
+        assert_eq!(rx.labels(), &[Label::new("iface", "eno1")]);
+        assert_eq!(rx.data_point().value_as_f64(), Some(500.0));
+        assert_eq!(tx.data_point().value_as_f64(), Some(600.0));
+    }
+}

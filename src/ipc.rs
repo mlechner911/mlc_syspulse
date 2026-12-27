@@ -509,3 +509,77 @@ fn fmt_value(v: f64) -> String {
         format!("{v}")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tsink::Label;
+
+    #[test]
+    fn fmt_value_formats() {
+        assert_eq!(fmt_value(42.0), "42");
+        assert_eq!(fmt_value(-7.0), "-7");
+        assert_eq!(fmt_value(1.5), "1.5");
+        assert_eq!(fmt_value(0.7407407164573669), "0.7407407164573669");
+    }
+
+    #[test]
+    fn parse_point_line_ok_and_error() {
+        let p = parse_point_line(
+            r#"{"metric":"cpu_usage","labels":{},"timestamp":100,"value":12.5}"#,
+        )
+        .unwrap();
+        assert_eq!(p.metric, "cpu_usage");
+        assert_eq!(p.timestamp, 100);
+        assert_eq!(p.value, 12.5);
+
+        let err = parse_point_line(r#"{"error":"zu viele Punkte"}"#).unwrap_err();
+        assert!(err.to_string().contains("zu viele Punkte"));
+    }
+
+    #[test]
+    fn stream_points_from_in_memory_db() {
+        let db = Database::in_memory().unwrap();
+        let eth = [Label::new("iface", "eno1")];
+        db.insert_labeled("net_rx_bytes", &eth, 100, 1000_u64).unwrap();
+        db.insert_labeled("net_rx_bytes", &eth, 200, 1500_u64).unwrap();
+        db.insert_labeled("net_rx_bytes", &eth, 300, 9999_u64).unwrap(); // außerhalb der Range
+        db.insert("cpu_usage", 150, 42.5_f64).unwrap();
+
+        let req = Request {
+            metrics: vec!["cpu_usage".into(), "net_rx_bytes".into()],
+            from: 0,
+            to: 250,
+        };
+        let mut out: Vec<Point> = Vec::new();
+        stream_points(&db, &req, &mut |p| {
+            out.push(p);
+            Ok(())
+        })
+        .unwrap();
+
+        assert_eq!(out.len(), 3);
+        // Reihenfolge der Request-Metriken, Punkte je Serie zeitaufsteigend
+        assert_eq!(out[0].metric, "cpu_usage");
+        assert_eq!(out[1].metric, "net_rx_bytes");
+        assert_eq!(out[1].value, 1000.0);
+        assert_eq!(out[2].value, 1500.0);
+        assert_eq!(out[1].labels.get("iface").map(|s| s.as_str()), Some("eno1"));
+        db.close().unwrap();
+    }
+
+    #[test]
+    fn stream_points_empty_range_is_ok() {
+        let db = Database::in_memory().unwrap();
+        db.insert("cpu_usage", 10, 1.0_f64).unwrap();
+        let req = Request { metrics: vec!["cpu_usage".into()], from: 500, to: 100 };
+        let mut count = 0;
+        stream_points(&db, &req, &mut |_| {
+            count += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(count, 0);
+        db.close().unwrap();
+    }
+}

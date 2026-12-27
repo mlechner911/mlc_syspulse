@@ -310,3 +310,86 @@ pub fn render_pretty(s: &Snapshot) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kind_parsing() {
+        assert_eq!(Kind::parse("cpu").unwrap(), Kind::Cpu);
+        assert_eq!(Kind::parse("MEM").unwrap(), Kind::Mem);
+        assert_eq!(Kind::parse("gpu").unwrap(), Kind::Gpu);
+        assert_eq!(Kind::parse("net").unwrap(), Kind::Net);
+        assert_eq!(Kind::parse("disk").unwrap(), Kind::Disk);
+        assert_eq!(Kind::parse("temp").unwrap(), Kind::Temp);
+        assert_eq!(Kind::parse("temperature").unwrap(), Kind::Temp);
+        assert!(Kind::parse("bogus").is_err());
+        assert!(Kind::all().contains(&Kind::Temp));
+    }
+
+    #[test]
+    fn fmt_bytes_units() {
+        assert_eq!(fmt_bytes(0), "0 B");
+        assert_eq!(fmt_bytes(1023), "1023 B");
+        assert_eq!(fmt_bytes(1024), "1.0 KiB");
+        assert_eq!(fmt_bytes(1536), "1.5 KiB");
+        assert_eq!(fmt_bytes(1024 * 1024), "1.0 MiB");
+        assert_eq!(fmt_bytes(3 * 1024 * 1024 * 1024), "3.0 GiB");
+    }
+
+    #[test]
+    fn temperature_plausibility() {
+        assert!(!plausible_temp(0.0));
+        assert!(!plausible_temp(-5.0));
+        assert!(plausible_temp(42.0));
+        assert!(plausible_temp(150.0));
+        assert!(!plausible_temp(151.0));
+    }
+
+    #[test]
+    fn cpu_temp_sensor_scoring() {
+        let cands: Vec<(String, f32)> = vec![
+            ("Core 0".into(), 40.0),
+            ("Tctl".into(), 50.0),
+            ("Package id 0".into(), 55.0),
+        ];
+        // Package (Intel) schlägt Tctl (AMD) schlägt Core
+        assert_eq!(pick_cpu_temp_sensor(&cands, None).unwrap().0, "Package id 0");
+        // Explizites Label aus der Config gewinnt gegen den Score
+        assert_eq!(pick_cpu_temp_sensor(&cands, Some("Core 0")).unwrap().0, "Core 0");
+        // Unbekanntes Label fällt auf besten Kandidaten zurück
+        assert_eq!(pick_cpu_temp_sensor(&cands, Some("gibt-es-nicht")).unwrap().0, "Package id 0");
+        assert!(pick_cpu_temp_sensor(&[], None).is_none());
+
+        let amd: Vec<(String, f32)> = vec![("Tdie".into(), 45.0), ("Tctl".into(), 48.0)];
+        assert_eq!(pick_cpu_temp_sensor(&amd, None).unwrap().0, "Tctl");
+    }
+
+    #[test]
+    fn pretty_render_includes_temps() {
+        let snap = Snapshot {
+            timestamp: 42,
+            cpu_usage: Some(12.5),
+            mem_used_bytes: Some(1024),
+            mem_total_bytes: Some(2048),
+            gpu_usage: Some(33.0),
+            cpu_temp_c: Some(61.5),
+            gpu_temp_c: Some(47.0),
+            disks: vec![DiskMetric { mount: "/".into(), used_bytes: 512, total_bytes: 1024 }],
+            networks: vec![NetMetric {
+                iface: "eno1".into(),
+                rx_bps: Some(2048.0),
+                tx_bps: Some(1024.0),
+                rx_bytes_total: 100,
+                tx_bytes_total: 200,
+            }],
+        };
+        let text = render_pretty(&snap);
+        assert!(text.contains("CPU  12.5%"));
+        assert!(text.contains("TEMP CPU 61.5°C"));
+        assert!(text.contains("TEMP GPU0 47.0°C"));
+        assert!(text.contains("NET  eno1 rx 2.0 KiB/s tx 1.0 KiB/s"));
+        assert!(text.contains("DISK / 512 B / 1.0 KiB (50.0%)"));
+    }
+}

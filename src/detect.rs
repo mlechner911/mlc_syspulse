@@ -437,3 +437,83 @@ pub fn detect() -> Config {
         },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn nic(name: &str, link_up: Option<bool>, has_ip: bool, is_default_route: bool) -> NicSignals {
+        NicSignals { name: name.to_string(), link_up, has_ip, is_default_route }
+    }
+
+    #[test]
+    fn selects_link_up_only() {
+        let signals = vec![
+            nic("eno1", Some(true), true, true),
+            nic("enp1s0", Some(false), false, false),
+            nic("ens1f0", Some(false), false, false),
+        ];
+        let (selected, skipped) = select_networks(&signals);
+        assert_eq!(selected, vec!["eno1".to_string()]);
+        assert_eq!(skipped, vec!["enp1s0".to_string(), "ens1f0".to_string()]);
+    }
+
+    #[test]
+    fn selects_by_ip_or_default_route_even_when_link_down() {
+        let signals = vec![
+            nic("a", Some(false), true, false),
+            nic("b", Some(false), false, true),
+            nic("c", Some(false), false, false),
+        ];
+        let (selected, skipped) = select_networks(&signals);
+        assert_eq!(selected, vec!["a".to_string(), "b".to_string()]);
+        assert_eq!(skipped, vec!["c".to_string()]);
+    }
+
+    #[test]
+    fn no_signals_anywhere_keeps_everything() {
+        let signals = vec![
+            nic("a", None, false, false),
+            nic("b", None, false, false),
+        ];
+        let (selected, skipped) = select_networks(&signals);
+        assert_eq!(selected, vec!["a".to_string(), "b".to_string()]);
+        assert!(skipped.is_empty());
+    }
+
+    #[test]
+    fn fallback_first_nic_when_nothing_qualifies() {
+        let signals = vec![
+            nic("a", Some(false), false, false),
+            nic("b", Some(false), false, false),
+        ];
+        let (selected, skipped) = select_networks(&signals);
+        assert_eq!(selected, vec!["a".to_string()]);
+        assert_eq!(skipped, vec!["b".to_string()]);
+    }
+
+    #[test]
+    fn empty_input_stays_empty() {
+        let (selected, skipped) = select_networks(&[]);
+        assert!(selected.is_empty() && skipped.is_empty());
+    }
+
+    #[test]
+    fn virtual_iface_prefixes() {
+        for v in ["lo", "docker0", "veth123", "br-abc", "tun0", "tap0", "wg0"] {
+            assert!(is_virtual_iface(v), "{v} sollte virtuell sein");
+        }
+        assert!(!is_virtual_iface("eno1"));
+        assert!(!is_virtual_iface("wlan0"));
+    }
+
+    #[test]
+    fn pseudo_filesystems() {
+        for fs in ["tmpfs", "overlay", "squashfs", "proc", "sysfs", "devtmpfs", "cgroup2"] {
+            assert!(is_pseudo(fs), "{fs} sollte pseudo sein");
+        }
+        assert!(!is_pseudo("ext4"));
+        assert!(!is_pseudo("xfs"));
+        assert!(!is_pseudo("nvme"));
+    }
+}
