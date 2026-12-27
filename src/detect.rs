@@ -427,6 +427,7 @@ pub fn detect_gpu() -> bool {
 pub fn detect() -> Config {
     Config {
         retention_days: 365,
+        max_storage_mb: 512,
         intervals: Intervals::default(),
         targets: Targets {
             disks: detect_disks(),

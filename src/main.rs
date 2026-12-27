@@ -80,6 +80,10 @@ enum Command {
         /// CSV statt JSON Lines
         #[arg(long)]
         csv: bool,
+        /// Aktuellen Live-Snapshot (`now`) an die Historie anhängen
+        /// (gleicht den bis-zu-10-Minuten-Puffer des Daemons aus)
+        #[arg(long)]
+        include_now: bool,
         /// DB-Verzeichnis für Direktzugriff ohne Daemon
         #[arg(long)]
         data_dir: Option<PathBuf>,
@@ -178,8 +182,8 @@ fn main() -> ExitCode {
         Command::Now { only, disks, nets, pretty, json, sample_ms } =>
             run_now(only, disks, nets, pretty, json, sample_ms),
         Command::Daemon { config, data_dir } => daemon::run(config, data_dir),
-        Command::Export { since, last, metric, bucket, csv, data_dir } =>
-            ipc::run_export(since, last, metric, bucket, csv, data_dir),
+        Command::Export { since, last, metric, bucket, csv, include_now, data_dir } =>
+            ipc::run_export(since, last, metric, bucket, csv, include_now, data_dir),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

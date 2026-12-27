@@ -33,7 +33,7 @@ syspulse export --last 1h                 # Historie als JSON Lines
 | `syspulse detect` | Hardware erkennen (Disks, NICs, GPU), `config.toml` schreiben (`--force`, `--json`, `--output`) |
 | `syspulse now` | Zustandsloser Live-Snapshot (`--only cpu,mem,gpu,net,disk,temp`, `--disk <mount>`, `--net <iface>`, `--sample-ms 250`, `--pretty`) |
 | `syspulse daemon` | Hintergrund-Dienst: misst nach Config-Intervallen in die tsink-DB (`--config`, `--data-dir`) |
-| `syspulse export` | Historie abrufen (`--since <unix_ts>`, `--last <1h\|24h\|7d>`, `--metric <name>`, `--bucket <5m>`, `--csv`) |
+| `syspulse export` | Historie abrufen (`--since <unix_ts>`, `--last <1h\|24h\|7d>`, `--metric <name>`, `--bucket <5m>`, `--csv`, `--include-now`) |
 
 Standard-Ausgabe von `now` und `export` ist kompaktes JSON/JSONL — gedacht
 für SSH-Scripting.
@@ -56,6 +56,7 @@ für SSH-Scripting.
 
 ```toml
 retention_days = 365
+max_storage_mb = 512    # hartes DB-Budget (0 = unbegrenzt); Retention räumt nach Alter auf
 
 [intervals]
 cpu_secs = 60
@@ -82,8 +83,12 @@ aufgenommen.
 ## Speicher & Daemon
 
 - **Engine:** tsink mit Gorilla-Kompression, Timestamps in Sekunden,
-  Retention aus der Config (Standard 365 Tage) — grob 3–5 MB pro Jahr
-  bei 1-Minuten-Takt.
+  Retention aus der Config (Standard 365 Tage) plus hartem
+  Speicherbudget (`max_storage_mb`, Standard 512 MB) — grob 3–5 MB pro
+  Jahr bei 1-Minuten-Takt. Exporte streamen Punkt für Punkt (RAM
+  bleibt unabhängig von der Range-Größe flach; Bucket-Aggregation
+  hält nur Summen pro Bucket) und sind auf 1 Mio. Punkte begrenzt;
+  für größere Ranges `--since`/`--last`/`--bucket` nutzen.
 - **Scheduler:** je Metrik eigenes, drift-freies Intervall; der Daemon
   puffert im Speicher und flusht alle 10 Minuten (Batch) sowie bei
   SIGINT/SIGTERM.
@@ -132,6 +137,10 @@ Hinweise:
 
 - Punkte aus dem 10-Minuten-Puffer des Daemons erscheinen erst nach
   dem nächsten Flush (siehe oben) — `--since`-Syncs hinken also um < 10 Min hinterher.
+  Mit `--include-now` wird ein frischer Live-Snapshot (wie `now`) mit
+  aktuellem Zeitstempel angehängt, sodass das Ergebnis immer bei
+  „jetzt“ endet — auch bei gestopptem Daemon. Netzwerte werden dann
+  als gemessene Rate × `network_secs` geschätzt.
 - `--since` ist inklusiv; das obige Muster kann die Randpunkte
   erneut holen. Das fertige Sync-Skript unten filtert Duplikate und
   aktualisiert den Cursor atomar.

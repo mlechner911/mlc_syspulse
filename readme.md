@@ -33,7 +33,7 @@ syspulse export --last 1h                 # history as JSON Lines
 | `syspulse detect` | Detect hardware (disks, NICs, GPU), write `config.toml` (`--force`, `--json`, `--output`, `--include-down`) |
 | `syspulse now` | Stateless live snapshot (`--only cpu,mem,gpu,net,disk,temp`, `--disk <mount>`, `--net <iface>`, `--sample-ms 250`, `--pretty`) |
 | `syspulse daemon` | Background service: samples at configured intervals into the tsink DB (`--config`, `--data-dir`) |
-| `syspulse export` | Fetch history (`--since <unix_ts>`, `--last <1h\|24h\|7d>`, `--metric <name>`, `--bucket <5m>`, `--csv`) |
+| `syspulse export` | Fetch history (`--since <unix_ts>`, `--last <1h\|24h\|7d>`, `--metric <name>`, `--bucket <5m>`, `--csv`, `--include-now`) |
 
 The default output of `now` and `export` is compact JSON/JSONL — meant
 for SSH scripting.
@@ -56,6 +56,7 @@ for SSH scripting.
 
 ```toml
 retention_days = 365
+max_storage_mb = 512    # hard DB budget (0 = unlimited); retention prunes by age
 
 [intervals]
 cpu_secs = 60
@@ -81,8 +82,12 @@ and only included with `--include-down`.
 ## Storage & daemon
 
 - **Engine:** tsink with Gorilla compression, timestamps in seconds,
-  retention from the config (default 365 days) — roughly 3–5 MB per year
-  at a one-minute cadence.
+  retention from the config (default 365 days) plus a hard storage
+  budget (`max_storage_mb`, default 512 MB) — roughly 3–5 MB per year
+  at a one-minute cadence. Exports stream point-by-point (RAM stays
+  flat regardless of range size; bucket aggregation only holds
+  per-bucket sums) and are capped at 1M points; use
+  `--since`/`--last`/`--bucket` for larger ranges.
 - **Scheduler:** each metric has its own drift-free interval; the daemon
   buffers in memory and flushes every 10 minutes (batch) as well as on
   SIGINT/SIGTERM.
@@ -130,6 +135,10 @@ Notes:
 
 - Points from the daemon's 10-minute write buffer only appear after
   the next flush (see above) — `--since` syncs therefore lag by < 10 min.
+  Add `--include-now` to append a fresh live snapshot (like `now`) at
+  the current timestamp, so the result always ends at "now" — also
+  when the daemon is stopped. Network values are then estimated as
+  measured rate × `network_secs`.
 - `--since` is inclusive; the incremental pattern above may re-fetch
   the boundary point(s). The ready-made sync script below filters
   duplicates and updates the cursor atomically.

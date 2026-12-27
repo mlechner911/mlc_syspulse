@@ -2,9 +2,14 @@ use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+fn default_max_storage_mb() -> u32 { 512 }
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     pub retention_days: u32,
+    /// Hartes Speicherbudget der DB in MB (tsink memory budget); 0 = unbegrenzt.
+    #[serde(default = "default_max_storage_mb")]
+    pub max_storage_mb: u32,
     #[serde(default)]
     pub intervals: Intervals,
     #[serde(default)]
@@ -51,7 +56,7 @@ pub struct Targets {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { retention_days: 365, intervals: Intervals::default(), targets: Targets::default() }
+        Self { retention_days: 365, max_storage_mb: 512, intervals: Intervals::default(), targets: Targets::default() }
     }
 }
 

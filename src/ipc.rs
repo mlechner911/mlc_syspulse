@@ -34,34 +34,61 @@ pub struct Point {
     pub value: f64,
 }
 
-pub fn query_db(db: &Database, req: &Request) -> Result<Vec<Point>, Box<dyn std::error::Error>> {
-    let mut out = Vec::new();
+/// Harte Obergrenze pro Export — schützt vor absurden Ausgabemengen
+/// (RAM bleibt durch Streaming in jedem Fall klein; stattdessen
+/// `--since`/`--last`/`--bucket` für große Ranges nutzen).
+pub const MAX_EXPORT_POINTS: usize = 1_000_000;
+
+/// Streamt Punkte lazy aus tsink (Query-Iterator pro Serie) an `on_point`,
+/// ohne die Range im RAM zu sammeln.
+pub fn stream_points<F>(
+    db: &Database,
+    req: &Request,
+    on_point: &mut F,
+) -> Result<(), Box<dyn std::error::Error>>
+where
+    F: FnMut(Point) -> Result<(), Box<dyn std::error::Error>>,
+{
+    if req.from >= req.to {
+        return Ok(()); // z. B. Cursor in der Zukunft (Clock-Skew) — leer statt Fehler
+    }
+    let mut count = 0usize;
     for metric in &req.metrics {
-        for series in db.read_metric(metric, req.from..req.to)? {
+        let selection = tsink::SeriesSelection::new().with_metric(metric.as_str());
+        let mut series_list = db.series(&selection)?;
+        series_list.sort();
+        for series in &series_list {
             let labels: BTreeMap<String, String> = series
-                .series
                 .labels
                 .iter()
                 .map(|l| (l.name.clone(), l.value.clone()))
                 .collect();
-            for p in series.points {
+            let iter = db
+                .query(metric)
+                .labels(&series.labels)
+                .range(req.from..req.to)
+                .iter()?;
+            for p in iter {
+                let p = p?;
                 if let Some(v) = p.value_as_f64() {
-                    out.push(Point {
+                    count += 1;
+                    if count > MAX_EXPORT_POINTS {
+                        return Err(format!(
+                            "Export umfasst mehr als {MAX_EXPORT_POINTS} Punkte — bitte Zeitfenster verkleinern (--since/--last) oder --bucket nutzen"
+                        )
+                        .into());
+                    }
+                    on_point(Point {
                         metric: metric.clone(),
                         labels: labels.clone(),
                         timestamp: p.timestamp,
                         value: v,
-                    });
+                    })?;
                 }
             }
         }
     }
-    out.sort_by(|a, b| {
-        a.metric.cmp(&b.metric)
-            .then(a.labels.cmp(&b.labels))
-            .then(a.timestamp.cmp(&b.timestamp))
-    });
-    Ok(out)
+    Ok(())
 }
 
 // ---------- Server (Daemon, nur Unix) ----------
@@ -92,10 +119,12 @@ pub fn serve(
                     let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
                     if reader.read_line(&mut line).is_ok() {
                         if let Ok(req) = serde_json::from_str::<Request>(&line) {
-                            if let Ok(points) = query_db(&db, &req) {
-                                for p in &points {
-                                    let _ = writeln!(stream, "{}", serde_json::to_string(p).unwrap());
-                                }
+                            let res = stream_points(&db, &req, &mut |p| {
+                                writeln!(stream, "{}", serde_json::to_string(&p)?)?;
+                                Ok(())
+                            });
+                            if let Err(e) = res {
+                                let _ = writeln!(stream, "{}", serde_json::json!({ "error": e.to_string() }));
                             }
                         }
                     }
@@ -168,13 +197,15 @@ pub fn serve(
                 }
             }
             if let Ok(req) = serde_json::from_slice::<Request>(&buf) {
-                if let Ok(points) = query_db(&db, &req) {
-                    let mut writer = &file;
-                    for p in &points {
-                        let _ = writeln!(writer, "{}", serde_json::to_string(p).unwrap());
-                    }
-                    let _ = writer.flush();
+                let mut writer = &file;
+                let res = stream_points(&db, &req, &mut |p| {
+                    writeln!(writer, "{}", serde_json::to_string(&p)?)?;
+                    Ok(())
+                });
+                if let Err(e) = res {
+                    let _ = writeln!(writer, "{}", serde_json::json!({ "error": e.to_string() }));
                 }
+                let _ = writer.flush();
             }
             // file wird hier gedroppt = Handle geschlossen, Client sieht EOF
         }
@@ -191,62 +222,150 @@ pub fn serve(
 
 // ---------- Client (`export`) ----------
 
-fn query_via_ipc(req: &Request) -> Result<Option<Vec<Point>>, Box<dyn std::error::Error>> {
+fn parse_point_line(line: &str) -> Result<Point, Box<dyn std::error::Error>> {
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(line) {
+        if let Some(msg) = v.get("error").and_then(|e| e.as_str()) {
+            return Err(msg.to_string().into());
+        }
+    }
+    Ok(serde_json::from_str::<Point>(line)?)
+}
+
+fn ipc_available() -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::net::UnixStream;
+        let Some(path) = config::socket_path() else { return false };
+        return UnixStream::connect(&path).is_ok();
+    }
+    #[cfg(windows)]
+    {
+        return std::fs::OpenOptions::new().read(true).write(true).open(PIPE_NAME).is_ok();
+    }
+    #[allow(unreachable_code)]
+    false
+}
+
+/// Streamt Punkte vom Daemon (IPC) an `on_point`; None = kein Daemon erreichbar.
+fn stream_via_ipc<F>(
+    req: &Request,
+    on_point: &mut F,
+) -> Result<Option<()>, Box<dyn std::error::Error>>
+where
+    F: FnMut(Point) -> Result<(), Box<dyn std::error::Error>>,
+{
     #[cfg(unix)]
     {
         use std::os::unix::net::UnixStream;
         let Some(path) = config::socket_path() else { return Ok(None) };
         let mut stream = match UnixStream::connect(&path) {
             Ok(s) => s,
-            Err(_) => return Ok(None), // kein Daemon → Direktzugriff
+            Err(_) => return Ok(None),
         };
         writeln!(stream, "{}", serde_json::to_string(req)?)?;
         let reader = BufReader::new(stream);
-        let mut points = Vec::new();
         for line in reader.lines() {
             let line = line?;
             if !line.trim().is_empty() {
-                points.push(serde_json::from_str::<Point>(&line)?);
+                on_point(parse_point_line(&line)?)?;
             }
         }
-        return Ok(Some(points));
+        return Ok(Some(()));
     }
     #[cfg(windows)]
     {
         let stream = match std::fs::OpenOptions::new().read(true).write(true).open(PIPE_NAME) {
             Ok(s) => s,
-            Err(_) => return Ok(None), // kein Daemon → Direktzugriff
+            Err(_) => return Ok(None),
         };
         (&stream).write_all(format!("{}\n", serde_json::to_string(req)?).as_bytes())?;
         let reader = BufReader::new(stream);
-        let mut points = Vec::new();
         for line in reader.lines() {
             let line = line?;
             if !line.trim().is_empty() {
-                points.push(serde_json::from_str::<Point>(&line)?);
+                on_point(parse_point_line(&line)?)?;
             }
         }
-        return Ok(Some(points));
+        return Ok(Some(()));
     }
     #[allow(unreachable_code)]
     Ok(None)
 }
 
-fn query_direct(
-    req: &Request,
-    data_dir: Option<PathBuf>,
-) -> Result<Vec<Point>, Box<dyn std::error::Error>> {
-    let retention_days = config::config_path()
-        .and_then(|p| if p.exists() { config::Config::load(&p).ok() } else { None })
-        .map(|c| c.retention_days)
-        .unwrap_or(365);
+fn open_storage(data_dir: Option<PathBuf>) -> Result<crate::storage::Storage, Box<dyn std::error::Error>> {
+    let cfg = config::config_path()
+        .and_then(|p| if p.exists() { config::Config::load(&p).ok() } else { None });
+    let retention_days = cfg.as_ref().map(|c| c.retention_days).unwrap_or(365);
+    let max_storage_mb = cfg.as_ref().map(|c| c.max_storage_mb).unwrap_or(512);
     let path = data_dir
         .or_else(config::data_dir)
         .ok_or("kein Datenverzeichnis ermittelbar (XDG/HOME fehlt?)")?;
-    let storage = crate::storage::Storage::open(&path, retention_days)?;
-    let points = query_db(&storage.database(), req)?;
-    storage.close()?;
-    Ok(points)
+    crate::storage::Storage::open(&path, retention_days, max_storage_mb)
+}
+
+/// Frischer Live-Snapshot (wie `syspulse now`) als Punkte — für `--include-now`.
+/// Netz-Deltas werden aus der gemessenen Rate × `network_secs` geschätzt,
+/// da ein einzelner Snapshot kein “seit letztem Tick” kennt.
+fn live_points(metrics: &[String]) -> Vec<Point> {
+    use crate::metrics::Kind;
+    use std::collections::HashSet;
+
+    let want = |m: &str| metrics.iter().any(|x| x == m);
+    let mut kinds: HashSet<Kind> = HashSet::new();
+    if want("cpu_usage") { kinds.insert(Kind::Cpu); }
+    if want("mem_used_bytes") || want("mem_total_bytes") { kinds.insert(Kind::Mem); }
+    if want("gpu_usage") { kinds.insert(Kind::Gpu); }
+    if want("net_rx_bytes") || want("net_tx_bytes") { kinds.insert(Kind::Net); }
+    if want("disk_used_bytes") || want("disk_total_bytes") { kinds.insert(Kind::Disk); }
+    if want("temp_cpu_c") || want("temp_gpu_c") { kinds.insert(Kind::Temp); }
+    if kinds.is_empty() {
+        return Vec::new();
+    }
+
+    let cfg = config::config_path().and_then(|p| {
+        if p.exists() { config::Config::load(&p).ok() } else { None }
+    });
+    let mounts = cfg.as_ref().filter(|c| !c.targets.disks.is_empty())
+        .map(|c| c.targets.disks.clone())
+        .unwrap_or_else(crate::detect::detect_disks);
+    let ifaces = cfg.as_ref().filter(|c| !c.targets.network_interfaces.is_empty())
+        .map(|c| c.targets.network_interfaces.clone())
+        .unwrap_or_else(crate::detect::detect_network_interfaces);
+    let net_interval = cfg.as_ref().map(|c| c.intervals.network_secs).unwrap_or(60) as f64;
+
+    let snap = crate::metrics::collect(
+        &kinds,
+        Some(&mounts),
+        Some(&ifaces),
+        250,
+        cfg.as_ref().and_then(|c| c.targets.cpu_temp_sensor.as_deref()),
+    );
+    let ts = snap.timestamp as i64;
+    let mut out = Vec::new();
+    let mut push = |metric: &str, labels: BTreeMap<String, String>, value: f64| {
+        if want(metric) {
+            out.push(Point { metric: metric.to_string(), labels, timestamp: ts, value });
+        }
+    };
+    if let Some(v) = snap.cpu_usage { push("cpu_usage", BTreeMap::new(), v as f64); }
+    if let Some(v) = snap.mem_used_bytes { push("mem_used_bytes", BTreeMap::new(), v as f64); }
+    if let Some(v) = snap.mem_total_bytes { push("mem_total_bytes", BTreeMap::new(), v as f64); }
+    if let Some(v) = snap.gpu_usage { push("gpu_usage", BTreeMap::from([("gpu".into(), "0".into())]), v as f64); }
+    if let Some(v) = snap.cpu_temp_c { push("temp_cpu_c", BTreeMap::new(), v as f64); }
+    if let Some(v) = snap.gpu_temp_c { push("temp_gpu_c", BTreeMap::from([("gpu".into(), "0".into())]), v as f64); }
+    for n in &snap.networks {
+        if let Some(rx) = n.rx_bps {
+            push("net_rx_bytes", BTreeMap::from([("iface".into(), n.iface.clone())]), rx * net_interval);
+        }
+        if let Some(tx) = n.tx_bps {
+            push("net_tx_bytes", BTreeMap::from([("iface".into(), n.iface.clone())]), tx * net_interval);
+        }
+    }
+    for d in &snap.disks {
+        push("disk_used_bytes", BTreeMap::from([("mount".into(), d.mount.clone())]), d.used_bytes as f64);
+        push("disk_total_bytes", BTreeMap::from([("mount".into(), d.mount.clone())]), d.total_bytes as f64);
+    }
+    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -256,6 +375,7 @@ pub fn run_export(
     metric: Option<String>,
     bucket: Option<String>,
     csv: bool,
+    include_now: bool,
     data_dir: Option<PathBuf>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let now = std::time::SystemTime::now()
@@ -292,26 +412,92 @@ pub fn run_export(
         to: now + 1, // tsink-Range ist halb-offen
     };
 
-    let mut points = match query_via_ipc(&req)? {
-        Some(p) => p,
-        None => query_direct(&req, data_dir)?,
+    // Streaming: Punkte werden einzeln durchgereicht, nie als Gesamtliste im RAM gehalten.
+    // Live-Punkte (kleine Liste) dienen zugleich als Dedup-Schlüssel für dieselbe Sekunde.
+    let live: Vec<Point> = if include_now { live_points(&req.metrics) } else { Vec::new() };
+    let live_keys: std::collections::HashSet<(String, BTreeMap<String, String>, i64)> =
+        live.iter().map(|p| (p.metric.clone(), p.labels.clone(), p.timestamp)).collect();
+    let is_live_dup = |pt: &Point| {
+        live_keys.contains(&(pt.metric.clone(), pt.labels.clone(), pt.timestamp))
     };
 
-    if let Some(b) = bucket_secs {
-        points = downsample(points, b);
-    }
-
-    let mut out = std::io::stdout().lock();
+    let stdout = std::io::stdout();
+    let mut out = std::io::BufWriter::new(stdout.lock());
+    let write_point = |out: &mut dyn Write, pt: &Point| -> Result<(), Box<dyn std::error::Error>> {
+        if csv {
+            let labels: Vec<String> = pt.labels.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            writeln!(out, "{},{},{},{}", pt.metric, labels.join(";"), pt.timestamp, fmt_value(pt.value))?;
+        } else {
+            writeln!(out, "{}", serde_json::to_string(pt)?)?;
+        }
+        Ok(())
+    };
     if csv {
         writeln!(out, "metric,labels,timestamp,value")?;
-        for p in &points {
-            let labels: Vec<String> = p.labels.iter().map(|(k, v)| format!("{k}={v}")).collect();
-            writeln!(out, "{},{},{},{}", p.metric, labels.join(";"), p.timestamp, fmt_value(p.value))?;
+    }
+
+    let via_ipc = ipc_available();
+    // Direktzugriff nur öffnen, wenn kein Daemon antwortet
+    let direct_storage = if via_ipc {
+        None
+    } else {
+        Some(open_storage(data_dir)?)
+    };
+
+    if let Some(bucket_secs) = bucket_secs {
+        // Aggregation im Stream: RAM ~ Anzahl Buckets × Serien, unabhängig von der Punktezahl
+        let mut buckets: BTreeMap<(String, BTreeMap<String, String>, i64), (f64, u64)> = BTreeMap::new();
+        {
+            let add = |pt: Point, buckets: &mut BTreeMap<(String, BTreeMap<String, String>, i64), (f64, u64)>| {
+                let start = pt.timestamp - pt.timestamp.rem_euclid(bucket_secs);
+                let e = buckets.entry((pt.metric, pt.labels, start)).or_insert((0.0, 0));
+                e.0 += pt.value;
+                e.1 += 1;
+            };
+            if via_ipc {
+                stream_via_ipc(&req, &mut |pt| {
+                    if !is_live_dup(&pt) { add(pt, &mut buckets); }
+                    Ok(())
+                })?;
+            } else if let Some(storage) = &direct_storage {
+                stream_points(&storage.database(), &req, &mut |pt| {
+                    if !is_live_dup(&pt) { add(pt, &mut buckets); }
+                    Ok(())
+                })?;
+            }
+            for pt in live { add(pt, &mut buckets); }
+        }
+        for ((metric, labels, timestamp), (sum, n)) in &buckets {
+            let pt = Point { metric: metric.clone(), labels: labels.clone(), timestamp: *timestamp, value: sum / *n as f64 };
+            write_point(&mut out, &pt)?;
         }
     } else {
-        for p in &points {
-            writeln!(out, "{}", serde_json::to_string(p)?)?;
+        // Pro Metrik streamen (alphabetisch wie früher sortiert), Live-Punkte ans Ende der jeweiligen Metrik
+        let mut metrics = req.metrics.clone();
+        metrics.sort();
+        metrics.dedup();
+        for m in &metrics {
+            let sub = Request { metrics: vec![m.clone()], from: req.from, to: req.to };
+            if via_ipc {
+                stream_via_ipc(&sub, &mut |pt| {
+                    if !is_live_dup(&pt) { write_point(&mut out, &pt)?; }
+                    Ok(())
+                })?;
+            } else if let Some(storage) = &direct_storage {
+                stream_points(&storage.database(), &sub, &mut |pt| {
+                    if !is_live_dup(&pt) { write_point(&mut out, &pt)?; }
+                    Ok(())
+                })?;
+            }
+            for pt in live.iter().filter(|pt| &pt.metric == m) {
+                write_point(&mut out, pt)?;
+            }
         }
+    }
+
+    out.flush()?;
+    if let Some(storage) = direct_storage {
+        storage.close()?;
     }
     Ok(())
 }
@@ -322,24 +508,4 @@ fn fmt_value(v: f64) -> String {
     } else {
         format!("{v}")
     }
-}
-
-/// Mittelwert je (Metrik, Labels, Bucket-Start) — reduziert lange Offline-Zeiträume.
-fn downsample(points: Vec<Point>, bucket_secs: i64) -> Vec<Point> {
-    let mut buckets: BTreeMap<(String, BTreeMap<String, String>, i64), (f64, u64)> = BTreeMap::new();
-    for p in points {
-        let start = p.timestamp - p.timestamp.rem_euclid(bucket_secs);
-        let e = buckets.entry((p.metric, p.labels, start)).or_insert((0.0, 0));
-        e.0 += p.value;
-        e.1 += 1;
-    }
-    buckets
-        .into_iter()
-        .map(|((metric, labels, timestamp), (sum, n))| Point {
-            metric,
-            labels,
-            timestamp,
-            value: sum / n as f64,
-        })
-        .collect()
 }

@@ -9,12 +9,15 @@ pub struct Storage {
 }
 
 impl Storage {
-    pub fn open(path: &Path, retention_days: u32) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn open(path: &Path, retention_days: u32, max_storage_mb: u32) -> Result<Self, Box<dyn std::error::Error>> {
         std::fs::create_dir_all(path)?;
         let mut cfg = Config::new()
             .with_timestamp_precision(TimestampPrecision::Seconds);
         if retention_days > 0 {
             cfg = cfg.with_retention(Duration::from_secs(retention_days as u64 * 86_400));
+        }
+        if max_storage_mb > 0 {
+            cfg = cfg.with_memory_budget((max_storage_mb as usize) * 1024 * 1024);
         }
         let db = cfg.open(path)?;
         Ok(Self { db })
