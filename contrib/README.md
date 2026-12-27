@@ -3,7 +3,24 @@
 Templates für den User-Daemon und den Client-Sync. Binary wird als
 `~/.local/bin/syspulse` angenommen — ggf. Pfade in den Templates anpassen.
 
-## Linux: Daemon (systemd --user)
+## Einfachster Weg (Linux, nur User-Service)
+
+```bash
+./contrib/syspulse-service.sh install     # Binary + Unit kopieren, detect (falls nötig), Dienst starten
+./contrib/syspulse-service.sh start       # starten
+./contrib/syspulse-service.sh stop        # stoppen
+./contrib/syspulse-service.sh restart     # neu starten
+./contrib/syspulse-service.sh status      # Status
+./contrib/syspulse-service.sh uninstall   # Unit entfernen (Binary/Config/DB bleiben)
+```
+
+Das Skript baut das Release-Binary bei Bedarf selbst (`cargo build --release`),
+installiert nach `~/.local/bin/syspulse` und `~/.config/systemd/user/syspulse.service`
+und aktiviert den Dienst per `systemctl --user enable --now`. Logs:
+`journalctl --user -u syspulse -f`. Mit `SYSPULSE_SERVICE_DRY_RUN=1` werden
+die systemctl-Aufrufe nur angezeigt.
+
+## Linux: Daemon (systemd --user, manuell)
 
 ```bash
 mkdir -p ~/.config/systemd/user ~/.local/bin
