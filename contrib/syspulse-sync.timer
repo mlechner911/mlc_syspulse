@@ -1,5 +1,5 @@
 [Unit]
-Description=syspulse Client-Sync alle 5 Minuten
+Description=syspulse client sync every 5 minutes
 
 [Timer]
 OnCalendar=*:0/5

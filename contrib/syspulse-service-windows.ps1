@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-    syspulse als lokaler User-Service unter Windows einrichten
-    (per-User Scheduled Task, keine Admin-Rechte nötig).
+    Set up syspulse as a local user service on Windows
+    (per-user Scheduled Task, no admin rights needed).
 
 .EXAMPLE
     .\contrib\syspulse-service-windows.ps1 install
@@ -12,9 +12,9 @@
     .\contrib\syspulse-service-windows.ps1 uninstall
 
 .NOTES
-    -DryRun zeigt die auszuführenden Kommandos nur an (Dateikopien laufen echt).
-    Der Task startet bei der Anmeldung des aktuellen Users (AtLogOn) und
-    startet bei Fehlern automatisch neu.
+    -DryRun only prints the commands to run (file copies still happen).
+    The task starts at logon of the current user (AtLogOn) and
+    restarts automatically on errors.
 #>
 [CmdletBinding()]
 param(
@@ -58,10 +58,10 @@ function Install-Service {
 
     New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
     Copy-Item -Force $BinSrc $BinDst
-    Write-Host "installiert: $BinDst"
+    Write-Host "installed: $BinDst"
 
     if (-not (Test-Path $ConfigFile)) {
-        Write-Host "keine Config gefunden - fuehre detect aus..."
+        Write-Host "no config found - running detect..."
         & $BinDst detect | Out-Null
     }
 
@@ -78,7 +78,7 @@ function Install-Service {
     } "Register-ScheduledTask -TaskName $TaskName (AtLogOn, User: $env:USERNAME)"
 
     Invoke-Step { Start-ScheduledTask -TaskName $TaskName } "Start-ScheduledTask -TaskName $TaskName"
-    Write-Host "fertig. Status: .\contrib\syspulse-service-windows.ps1 status"
+    Write-Host "done. Status: .\contrib\syspulse-service-windows.ps1 status"
 }
 
 function Start-Service {
@@ -100,7 +100,7 @@ function Show-Status {
         return
     }
     if (-not (Test-Task)) {
-        Write-Host "Task '$TaskName' ist nicht installiert."
+        Write-Host "Task '$TaskName' is not installed."
         return
     }
     Get-ScheduledTask -TaskName $TaskName | Format-List TaskName, State, Description
@@ -110,7 +110,7 @@ function Show-Status {
 function Uninstall-Service {
     Stop-Service
     Invoke-Step { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue } "Unregister-ScheduledTask -TaskName $TaskName"
-    Write-Host "Task entfernt. Binary ($BinDst), Config und Datenbank bleiben erhalten."
+    Write-Host "Task removed. Binary ($BinDst), config and database are kept."
 }
 
 switch ($Action) {

@@ -1,97 +1,97 @@
-# Service-Integration (Phase 5)
+# Service integration
 
-Templates für den User-Daemon und den Client-Sync. Binary wird als
-`~/.local/bin/syspulse` angenommen — ggf. Pfade in den Templates anpassen.
+Templates for the user daemon and the client sync. The binary is assumed to
+live at `~/.local/bin/syspulse` — adjust paths in the templates if needed.
 
-## Einfachster Weg (Linux, nur User-Service)
+## Easiest way (Linux, user service only)
 
 ```bash
-./contrib/syspulse-service.sh install     # Binary + Unit kopieren, detect (falls nötig), Dienst starten
-./contrib/syspulse-service.sh start       # starten
-./contrib/syspulse-service.sh stop        # stoppen
-./contrib/syspulse-service.sh restart     # neu starten
-./contrib/syspulse-service.sh status      # Status
-./contrib/syspulse-service.sh uninstall   # Unit entfernen (Binary/Config/DB bleiben)
+./contrib/syspulse-service.sh install     # copy binary + unit, run detect (if needed), start service
+./contrib/syspulse-service.sh start       # start
+./contrib/syspulse-service.sh stop        # stop
+./contrib/syspulse-service.sh restart     # restart
+./contrib/syspulse-service.sh status      # status
+./contrib/syspulse-service.sh uninstall   # remove unit (binary/config/DB stay)
 ```
 
-Das Skript baut das Release-Binary bei Bedarf selbst (`cargo build --release`),
-installiert nach `~/.local/bin/syspulse` und `~/.config/systemd/user/syspulse.service`
-und aktiviert den Dienst per `systemctl --user enable --now`. Logs:
-`journalctl --user -u syspulse -f`. Mit `SYSPULSE_SERVICE_DRY_RUN=1` werden
-die systemctl-Aufrufe nur angezeigt.
+The script builds the release binary itself if missing (`cargo build --release`),
+installs to `~/.local/bin/syspulse` and `~/.config/systemd/user/syspulse.service`
+and enables the service via `systemctl --user enable --now`. Logs:
+`journalctl --user -u syspulse -f`. With `SYSPULSE_SERVICE_DRY_RUN=1` the
+systemctl calls are only printed.
 
-## Linux: Daemon (systemd --user, manuell)
+## Linux: daemon (systemd --user, manual)
 
 ```bash
 mkdir -p ~/.config/systemd/user ~/.local/bin
 cp contrib/syspulse.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now syspulse
-journalctl --user -u syspulse -f   # Logs
+journalctl --user -u syspulse -f   # logs
 ```
 
-Vorab einmal `syspulse detect` ausführen, damit `config.toml` existiert
-(ohne Config nutzt der Daemon die Live-Erkennung).
+Run `syspulse detect` once beforehand so `config.toml` exists
+(without a config the daemon uses live detection).
 
-## macOS: Daemon (launchd)
+## macOS: daemon (launchd)
 
-Einfacher Weg (analog zum Linux-Skript):
+Easy way (analogous to the Linux script):
 
 ```bash
-./contrib/syspulse-service-macos.sh install    # Binary + befüllte plist installieren, Dienst laden
-./contrib/syspulse-service-macos.sh start      # starten (lädt bei Bedarf)
-./contrib/syspulse-service-macos.sh stop       # stoppen/entladen
-./contrib/syspulse-service-macos.sh restart    # neu starten
-./contrib/syspulse-service-macos.sh status     # Status
-./contrib/syspulse-service-macos.sh uninstall  # plist entfernen (Binary/Config/DB bleiben)
+./contrib/syspulse-service-macos.sh install    # install binary + filled plist, load service
+./contrib/syspulse-service-macos.sh start      # start (loads it if needed)
+./contrib/syspulse-service-macos.sh stop       # stop/unload
+./contrib/syspulse-service-macos.sh restart    # restart
+./contrib/syspulse-service-macos.sh status     # status
+./contrib/syspulse-service-macos.sh uninstall  # remove plist (binary/config/DB stay)
 ```
 
-Logs landen in `~/Library/Logs/syspulse.{out,err}.log`. Mit
-`SYSPULSE_SERVICE_DRY_RUN=1` werden die `launchctl`-Aufrufe nur angezeigt.
+Logs land in `~/Library/Logs/syspulse.{out,err}.log`. With
+`SYSPULSE_SERVICE_DRY_RUN=1` the `launchctl` calls are only printed.
 
-Manuell geht es auch:
+Manual works too:
 
 ```bash
 mkdir -p ~/Library/LaunchAgents ~/.local/bin
 cp contrib/com.user.syspulse.plist ~/Library/LaunchAgents/
-# in der plist /PFAD/ZU/syspulse durch den echten Binary-Pfad ersetzen
+# in the plist replace /PFAD/ZU/syspulse with the real binary path
 launchctl load ~/Library/LaunchAgents/com.user.syspulse.plist
 ```
 
-## Windows: Daemon (Scheduled Task, ohne Admin)
+## Windows: daemon (Scheduled Task, no admin)
 
-Per-User-Task (Start bei Anmeldung, kein Admin-Account/Service nötig):
+Per-user task (starts at logon, no admin account/service needed):
 
 ```powershell
-.\contrib\syspulse-service-windows.ps1 install    # Binary kopieren, detect falls nötig, Task registrieren + starten
+.\contrib\syspulse-service-windows.ps1 install    # copy binary, run detect if needed, register + start task
 .\contrib\syspulse-service-windows.ps1 start
 .\contrib\syspulse-service-windows.ps1 stop
 .\contrib\syspulse-service-windows.ps1 restart
 .\contrib\syspulse-service-windows.ps1 status
-.\contrib\syspulse-service-windows.ps1 uninstall  # Task entfernen (Binary/Config/DB bleiben)
+.\contrib\syspulse-service-windows.ps1 uninstall  # remove task (binary/config/DB stay)
 ```
 
-Der Task `syspulse` läuft als aktueller User (LogonType Interactive,
-kein hinterlegtes Passwort), startet bei Fehlern bis zu 3× neu.
-Mit `-DryRun` werden die Task-Kommandos nur angezeigt.
+The `syspulse` task runs as the current user (LogonType Interactive,
+no stored password) and restarts up to 3× on errors.
+With `-DryRun` the task commands are only printed.
 
-## Client-Sync alle 5 Minuten
+## Client sync every 5 minutes
 
-Skript + Timer (Linux):
+Script + timer (Linux):
 ```bash
 cp contrib/syspulse-sync.sh ~/.local/bin/
 chmod +x ~/.local/bin/syspulse-sync.sh
 cp contrib/syspulse-sync.service contrib/syspulse-sync.timer ~/.config/systemd/user/
-# SYSPULSE_SERVER in syspulse-sync.service auf den Zielserver setzen
+# set SYSPULSE_SERVER in syspulse-sync.service to the target server
 systemctl --user daemon-reload
 systemctl --user enable --now syspulse-sync.timer
 ```
 
-Alternativ Cron (alle 5 Min):
+Alternatively cron (every 5 min):
 ```cron
 */5 * * * * SYSPULSE_SERVER=user@server1 ~/.local/bin/syspulse-sync.sh
 ```
 
-Das Skript holt `syspulse export --since <cursor>` per SSH, hängt neue
-Punkte an `~/.local/state/syspulse/history.jsonl` (JSON Lines) und
-aktualisiert `~/.local/state/syspulse/server.cursor` atomar.
+The script fetches `syspulse export --since <cursor>` via SSH, appends new
+points to `~/.local/state/syspulse/history.jsonl` (JSON Lines) and
+updates `~/.local/state/syspulse/server.cursor` atomically.

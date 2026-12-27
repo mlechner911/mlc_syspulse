@@ -14,6 +14,16 @@ pub struct Config {
     pub intervals: Intervals,
     #[serde(default)]
     pub targets: Targets,
+    /// Detection metadata (only written by `detect`, ignored by the daemon).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meta: Option<Meta>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Meta {
+    /// Physical NICs skipped because they have no link / IP / default route.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped_network_interfaces: Vec<String>,
 }
 
 fn d60() -> u64 { 60 }
@@ -48,15 +58,15 @@ pub struct Targets {
     pub network_interfaces: Vec<String>,
     #[serde(default)]
     pub gpu: bool,
-    ///sysinfo-Component-Label des primären CPU-Package-Sensors,
-    ///z. B. `"Package id 0"` (Intel/coretemp) oder `"Tctl"` (AMD/k10temp).
+    /// sysinfo component label of the primary CPU package sensor,
+    /// e.g. `"Package id 0"` (Intel/coretemp) or `"Tctl"` (AMD/k10temp).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cpu_temp_sensor: Option<String>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { retention_days: 365, max_storage_mb: 512, intervals: Intervals::default(), targets: Targets::default() }
+        Self { retention_days: 365, max_storage_mb: 512, intervals: Intervals::default(), targets: Targets::default(), meta: None }
     }
 }
 

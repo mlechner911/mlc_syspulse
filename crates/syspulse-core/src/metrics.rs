@@ -15,7 +15,7 @@ impl Kind {
             "net" | "network" => Ok(Self::Net),
             "disk" => Ok(Self::Disk),
             "temp" | "temperature" | "temps" => Ok(Self::Temp),
-            other => Err(format!("unbekannte Metrik '{other}' (erlaubt: cpu,mem,gpu,net,disk,temp)")),
+            other => Err(format!("unknown metric '{other}' (allowed: cpu,mem,gpu,net,disk,temp)")),
         }
     }
     pub fn all() -> HashSet<Self> {
@@ -33,7 +33,7 @@ pub struct DiskMetric {
 #[derive(Debug, Clone, Serialize)]
 pub struct NetMetric {
     pub iface: String,
-    /// Bytes/s über das Messfenster (--sample-ms)
+    /// Bytes/s over the measurement window (--sample-ms)
     pub rx_bps: Option<f64>,
     pub tx_bps: Option<f64>,
     pub rx_bytes_total: u64,
@@ -63,8 +63,8 @@ pub struct Snapshot {
 
 #[cfg(feature = "nvidia")]
 fn nvidia_device_present() -> bool {
-    // Ohne Gerät/Treiber gar nicht erst libnvidia-ml laden (spart RSS + Init-Kosten
-    // auf AMD-/Intel-Maschinen, die mit dem nvidia-Feature laufen).
+    // Don't load libnvidia-ml at all without a device/driver (saves RSS + init
+    // cost on AMD/Intel machines running the nvidia feature).
     #[cfg(windows)]
     {
         let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
@@ -80,7 +80,7 @@ fn nvidia_device_present() -> bool {
 fn with_nvml<R>(f: impl FnOnce(&nvml_wrapper::Nvml) -> Option<R>) -> Option<R> {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::Mutex;
-    // Ein Handle pro Prozess wiederverwenden; Fehlversuche höchstens alle 300 s wiederholen.
+    // Reuse one handle per process; retry failed inits at most every 300 s.
     static NVML: Mutex<Option<nvml_wrapper::Nvml>> = Mutex::new(None);
     static LAST_FAIL: AtomicU64 = AtomicU64::new(0);
     const RETRY_SECS: u64 = 300;
@@ -176,8 +176,8 @@ fn sensor_score(label: &str) -> usize {
     }
 }
 
-/// Primären Package-Sensor wählen: explizites Label aus der Config gewinnt,
-/// sonst bester Kandidat nach Score (Reihenfolge als Tiebreak).
+/// Pick the primary package sensor: an explicit config label wins,
+/// otherwise the best candidate by score (order as tiebreak).
 pub fn pick_cpu_temp_sensor<'a>(
     candidates: &'a [(String, f32)],
     wanted: Option<&str>,
@@ -194,7 +194,7 @@ pub fn pick_cpu_temp_sensor<'a>(
         .map(|(_, c)| c)
 }
 
-/// Label des automatisch erkannten primären CPU-Temperatursensors (für `detect`).
+/// Label of the auto-detected primary CPU temperature sensor (for `detect`).
 pub fn detect_cpu_temp_sensor() -> Option<String> {
     let candidates = cpu_temp_candidates();
     pick_cpu_temp_sensor(&candidates, None).map(|(l, _)| l.clone())
@@ -401,11 +401,11 @@ mod tests {
             ("Tctl".into(), 50.0),
             ("Package id 0".into(), 55.0),
         ];
-        // Package (Intel) schlägt Tctl (AMD) schlägt Core
+        // Package (Intel) beats Tctl (AMD) beats Core
         assert_eq!(pick_cpu_temp_sensor(&cands, None).unwrap().0, "Package id 0");
         // Explizites Label aus der Config gewinnt gegen den Score
         assert_eq!(pick_cpu_temp_sensor(&cands, Some("Core 0")).unwrap().0, "Core 0");
-        // Unbekanntes Label fällt auf besten Kandidaten zurück
+        // Unknown label falls back to the best candidate
         assert_eq!(pick_cpu_temp_sensor(&cands, Some("gibt-es-nicht")).unwrap().0, "Package id 0");
         assert!(pick_cpu_temp_sensor(&[], None).is_none());
 

@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Einfache Einrichtung des syspulse-Daemons als lokaler User-Service
-# (systemd --user, keine Root-Rechte).
+# Simple setup of the syspulse daemon as a local user service
+# (systemd --user, no root required).
 #
 # Usage:
-#   ./contrib/syspulse-service.sh install    Binary + Unit installieren, Dienst starten
-#   ./contrib/syspulse-service.sh start      Dienst starten
-#   ./contrib/syspulse-service.sh stop       Dienst stoppen
-#   ./contrib/syspulse-service.sh restart    Dienst neu starten
-#   ./contrib/syspulse-service.sh status     Status anzeigen
-#   ./contrib/syspulse-service.sh uninstall  Unit entfernen (Binary/Config/DB bleiben)
+#   ./contrib/syspulse-service.sh install    Install binary + unit, start service
+#   ./contrib/syspulse-service.sh start      Start service
+#   ./contrib/syspulse-service.sh stop       Stop service
+#   ./contrib/syspulse-service.sh restart    Restart service
+#   ./contrib/syspulse-service.sh status     Show status
+#   ./contrib/syspulse-service.sh uninstall  Remove unit (binary/config/DB stay)
 #
 # Env:
-#   SYSPULSE_SERVICE_DRY_RUN=1   systemctl-Aufrufe nur anzeigen, nicht ausführen
+#   SYSPULSE_SERVICE_DRY_RUN=1   Only print systemctl calls, don't run them
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,7 +33,7 @@ run() {
 
 need_systemd() {
     if ! command -v systemctl >/dev/null 2>&1; then
-        echo "fehler: systemctl nicht gefunden (kein systemd?) — auf macOS stattdessen contrib/com.user.syspulse.plist per launchctl laden, siehe contrib/README.md" >&2
+        echo "error: systemctl not found (no systemd?) — on macOS load contrib/com.user.syspulse.plist via launchctl instead, see contrib/README.md" >&2
         exit 1
     fi
 }
@@ -41,22 +41,22 @@ need_systemd() {
 cmd_install() {
     need_systemd
     if [ ! -x "$BIN_SRC" ]; then
-        echo "Binary fehlt ($BIN_SRC) — baue Release…"
+        echo "binary missing ($BIN_SRC) — building release…"
         (cd "$REPO_ROOT" && cargo build --release)
     fi
     mkdir -p "$BIN_DIR" "$UNIT_DIR"
     install -m 0755 "$BIN_SRC" "$BIN_DIR/syspulse"
     install -m 0644 "$UNIT_SRC" "$UNIT_DST"
-    echo "installiert: $BIN_DIR/syspulse, $UNIT_DST"
+    echo "installed: $BIN_DIR/syspulse, $UNIT_DST"
 
     if [ ! -f "$CONFIG_FILE" ]; then
-        echo "keine Config gefunden — führe detect aus…"
+        echo "no config found — running detect…"
         "$BIN_DIR/syspulse" detect >/dev/null
     fi
 
     run systemctl --user daemon-reload
     run systemctl --user enable --now syspulse
-    echo "fertig. Logs: journalctl --user -u syspulse -f"
+    echo "done. Logs: journalctl --user -u syspulse -f"
     cmd_status || true
 }
 
@@ -76,7 +76,7 @@ cmd_uninstall() {
     run systemctl --user disable --now syspulse
     rm -f "$UNIT_DST"
     run systemctl --user daemon-reload
-    echo "Unit entfernt. Binary ($BIN_DIR/syspulse), Config und Datenbank bleiben erhalten."
+    echo "Unit removed. Binary ($BIN_DIR/syspulse), config and database are kept."
 }
 
 case "${1:-install}" in

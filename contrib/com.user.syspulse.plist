@@ -4,7 +4,7 @@
 <dict>
 	<key>Label</key>
 	<string>com.user.syspulse</string>
-	<!-- Pfad zum Binary anpassen, z. B. /Users/<user>/.local/bin/syspulse -->
+	<!-- Adjust the binary path, e.g. /Users/<user>/.local/bin/syspulse -->
 	<key>ProgramArguments</key>
 	<array>
 		<string>/PFAD/ZU/syspulse</string>

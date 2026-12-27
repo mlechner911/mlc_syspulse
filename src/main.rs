@@ -1,16 +1,10 @@
-mod config;
-mod daemon;
-mod detect;
-mod ipc;
-mod metrics;
-mod storage;
-
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use syspulse_core::{config, daemon, detect, ipc, metrics};
 
 #[derive(Parser)]
-#[command(name = "syspulse", version, about = "Minimalistisches System-Monitoring")]
+#[command(name = "syspulse", version, about = "Minimalist system monitoring")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -18,73 +12,73 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Hardware erkennen und config.toml erzeugen
+    /// Detect hardware and generate config.toml
     Detect {
-        /// Bestehende config.toml überschreiben
+        /// Overwrite an existing config.toml
         #[arg(long)]
         force: bool,
-        /// Nur JSON ausgeben, nichts schreiben
+        /// Print JSON only, write nothing
         #[arg(long)]
         json: bool,
-        /// Zielpfad (Standard: XDG-config/syspulse/config.toml)
+        /// Output path (default: XDG-config/syspulse/config.toml)
         #[arg(long)]
         output: Option<PathBuf>,
-        /// Auch physische NICs ohne Link/IP aufnehmen (Standard: nur aktive)
+        /// Also include physical NICs without link/IP (default: active only)
         #[arg(long)]
         include_down: bool,
     },
-    /// Zustandslose Live-Messung
+    /// Stateless live snapshot
     Now {
-        /// Nur diese Metriken: cpu,mem,gpu,net,disk,temp (kommagetrennt, mehrfach möglich)
+        /// Only these metrics: cpu,mem,gpu,net,disk,temp (comma-separated, repeatable)
         #[arg(long, value_delimiter = ',')]
         only: Vec<String>,
-        /// Nur dieser Mountpoint (mehrfach möglich)
+        /// Only this mountpoint (repeatable)
         #[arg(long = "disk", value_delimiter = ',')]
         disks: Vec<String>,
-        /// Nur dieses Interface (mehrfach möglich)
+        /// Only this interface (repeatable)
         #[arg(long = "net", value_delimiter = ',')]
         nets: Vec<String>,
-        /// Lesbare Ausgabe statt kompaktem JSON (Standard)
+        /// Human-readable output instead of compact JSON (default)
         #[arg(long)]
         pretty: bool,
-        /// Kompaktes JSON (Standard für SSH-Scripting)
+        /// Compact JSON (default for SSH scripting)
         #[arg(long)]
         json: bool,
-        /// Messfenster für CPU-% und Netzraten in ms
+        /// Measurement window for CPU % and network rates, in ms
         #[arg(long, default_value_t = 250)]
         sample_ms: u64,
     },
-    /// Hintergrund-Dienst: misst nach Config-Intervallen in die tsink-DB
+    /// Background daemon: samples at configured intervals into the tsink DB
     Daemon {
-        /// Config-Pfad (Standard: XDG-config/syspulse/config.toml)
+        /// Config path (default: XDG-config/syspulse/config.toml)
         #[arg(long)]
         config: Option<PathBuf>,
-        /// DB-Verzeichnis (Standard: XDG-data/syspulse/data)
+        /// DB directory (default: XDG-data/syspulse/data)
         #[arg(long)]
         data_dir: Option<PathBuf>,
     },
-    /// Historie exportieren (über IPC an den Daemon, sonst Direktzugriff)
+    /// Export history (via IPC from the daemon, direct DB access otherwise)
     Export {
-        /// Unix-Zeitstempel (inklusiv) — inkrementeller Sync
+        /// Unix timestamp (inclusive) — incremental sync
         #[arg(long)]
         since: Option<i64>,
-        /// Relatives Fenster, z. B. 1h, 24h, 7d (Standard ohne --since: 24h)
+        /// Relative window, e.g. 1h, 24h, 7d (default without --since: 24h)
         #[arg(long)]
         last: Option<String>,
-        /// Nur diese Metrik, z. B. cpu_usage
+        /// Only this metric, e.g. cpu_usage
         #[arg(long)]
         metric: Option<String>,
-        /// Downsampling, z. B. 5m (Mittelwert je Bucket)
+        /// Downsampling, e.g. 5m (mean per bucket)
         #[arg(long)]
         bucket: Option<String>,
-        /// CSV statt JSON Lines
+        /// CSV instead of JSON Lines
         #[arg(long)]
         csv: bool,
-        /// Aktuellen Live-Snapshot (`now`) an die Historie anhängen
-        /// (gleicht den bis-zu-10-Minuten-Puffer des Daemons aus)
+        /// Append the current live snapshot (`now`) to the history
+        /// (compensates for the daemon's up-to-10-minute buffer)
         #[arg(long)]
         include_now: bool,
-        /// DB-Verzeichnis für Direktzugriff ohne Daemon
+        /// DB directory for direct access without a daemon
         #[arg(long)]
         data_dir: Option<PathBuf>,
     },
@@ -95,10 +89,14 @@ fn run_detect(force: bool, json: bool, output: Option<PathBuf>, include_down: bo
     if include_down {
         cfg.targets.network_interfaces = detect::detect_physical_network_interfaces();
     } else if !json {
-        let skipped = detect::detect_network_selection().skipped;
+        let skipped = cfg
+            .meta
+            .as_ref()
+            .map(|m| m.skipped_network_interfaces.clone())
+            .unwrap_or_default();
         if !skipped.is_empty() {
             eprintln!(
-                "hinweis: {} physische NIC(s) ohne Link/IP übersprungen: {} (mit --include-down aufnehmen)",
+                "note: skipped {} physical NIC(s) without link/IP: {} (use --include-down to include them)",
                 skipped.len(),
                 skipped.join(", ")
             );
@@ -110,16 +108,16 @@ fn run_detect(force: bool, json: bool, output: Option<PathBuf>, include_down: bo
     }
     let path = output
         .or_else(config::config_path)
-        .ok_or("kein Config-Verzeichnis ermittelbar (XDG/HOME fehlt?)")?;
+        .ok_or("cannot determine config directory (XDG/HOME missing?)")?;
     if path.exists() && !force {
         return Err(format!(
-            "{} existiert bereits — mit --force überschreiben oder --json für reine Ausgabe",
+            "{} already exists — overwrite with --force or use --json for pure output",
             path.display()
         )
         .into());
     }
     cfg.write_to(&path)?;
-    eprintln!("config geschrieben: {}", path.display());
+    eprintln!("config written: {}", path.display());
     println!("{}", toml::to_string(&cfg)?);
     Ok(())
 }
@@ -140,7 +138,7 @@ fn run_now(
             .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?
     };
 
-    // Config (falls vorhanden) schränkt Targets ein, explizite --disk/--net gewinnen.
+    // A present config restricts targets; explicit --disk/--net win.
     let cfg = config::config_path().and_then(|p| {
         if p.exists() { config::Config::load(&p).ok() } else { None }
     });
@@ -149,7 +147,7 @@ fn run_now(
     } else if let Some(list) = cfg.as_ref().filter(|c| !c.targets.disks.is_empty()).map(|c| c.targets.disks.clone()) {
         Some(list)
     } else {
-        Some(detect::detect_disks()) // zustandslos: Live-Erkennung wie `detect`
+        Some(detect::detect_disks()) // stateless: live detection like `detect`
     };
     let iface_filter: Option<Vec<String>> = if !nets.is_empty() {
         Some(nets)
@@ -188,7 +186,7 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("fehler: {e}");
+            eprintln!("error: {e}");
             ExitCode::FAILURE
         }
     }

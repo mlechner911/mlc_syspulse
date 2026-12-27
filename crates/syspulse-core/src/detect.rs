@@ -47,7 +47,7 @@ pub fn detect_disks() -> Vec<String> {
     mounts
 }
 
-/// Signale pro physischer NIC für die Link-Auswahl.
+/// Per-physical-NIC signals for link selection.
 #[derive(Debug, Clone)]
 struct NicSignals {
     name: String,
@@ -58,13 +58,13 @@ struct NicSignals {
 
 #[derive(Debug, Clone)]
 pub struct NetworkSelection {
-    /// Ausgewählt (link-up / mit IP / Default-Route; Fallback siehe `select_networks`)
+    /// Selected (link-up / has IP / default route; fallback: see `select_networks`)
     pub selected: Vec<String>,
-    /// Physisch vorhanden, aber ohne Link/IP/Default-Route übersprungen
+    /// Physically present but skipped: no link/IP/default route
     pub skipped: Vec<String>,
 }
 
-/// Alle physischen NICs ohne Link-Filter (altes Verhalten, für `--include-down`).
+/// All physical NICs without the link filter (for `--include-down`).
 pub fn detect_physical_network_interfaces() -> Vec<String> {
     let networks = Networks::new_with_refreshed_list();
     let mut ifaces: Vec<String> = networks
@@ -92,7 +92,7 @@ fn collect_nic_signals() -> Vec<NicSignals> {
 
 /// Auswahlregel: link-up ODER IP ODER Default-Route.
 /// Sind Link/IP/Route nirgends ermittelbar (unbekannte Plattform), wird alles behalten.
-/// Ergibt die strenge Regel gar nichts, bleibt die Default-Route bzw. erste NIC übrig.
+/// If the strict rule yields nothing, keep the default-route or first NIC.
 fn select_networks(signals: &[NicSignals]) -> (Vec<String>, Vec<String>) {
     let names: Vec<String> = signals.iter().map(|s| s.name.clone()).collect();
     if signals.is_empty() {
@@ -375,7 +375,7 @@ fn windows_signals_build() -> std::collections::HashMap<String, WinSignals> {
             }
         }
 
-        // Default-Routen (Prefix-Länge 0) je LUID — v4- und v6-Tabelle getrennt lesen
+        // Default routes (prefix length 0) per LUID — read v4 and v6 tables separately
         for family in [AF_INET, AF_INET6] {
             let mut fwd: *mut MIB_IPFORWARD_TABLE2 = std::ptr::null_mut();
             if GetIpForwardTable2(family, &mut fwd).0 != 0 || fwd.is_null() {
@@ -425,15 +425,23 @@ pub fn detect_gpu() -> bool {
 }
 
 pub fn detect() -> Config {
+    let selection = detect_network_selection();
     Config {
         retention_days: 365,
         max_storage_mb: 512,
         intervals: Intervals::default(),
         targets: Targets {
             disks: detect_disks(),
-            network_interfaces: detect_network_interfaces(),
+            network_interfaces: selection.selected,
             gpu: detect_gpu(),
             cpu_temp_sensor: crate::metrics::detect_cpu_temp_sensor(),
+        },
+        meta: if selection.skipped.is_empty() {
+            None
+        } else {
+            Some(crate::config::Meta {
+                skipped_network_interfaces: selection.skipped,
+            })
         },
     }
 }

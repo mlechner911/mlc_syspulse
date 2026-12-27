@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Inkrementeller Client-Sync: holt neue Punkte per SSH vom Server und
-# schreibt sie lokal fort. Cursor = juengster bereits empfangener Timestamp.
+# Incremental client sync: fetches new points from the server via SSH and
+# appends them locally. Cursor = newest timestamp already received.
 #
 # Env:
-#   SYSPULSE_SERVER    Ziel, z. B. user@server1 (Pflicht, oder $1)
-#   SYSPULSE_HISTORY   Zieldatei (Default: $STATE_DIR/history.jsonl)
+#   SYSPULSE_SERVER    Target, e.g. user@server1 (required, or $1)
+#   SYSPULSE_HISTORY   Target file (default: $STATE_DIR/history.jsonl)
 #   XDG_STATE_HOME     Default: ~/.local/state
 set -euo pipefail
 
-SERVER="${1:-${SYSPULSE_SERVER:?SYSPULSE_SERVER=user@server fehlt}}"
+SERVER="${1:-${SYSPULSE_SERVER:?SYSPULSE_SERVER=user@server missing}}"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/syspulse"
 HISTORY="${SYSPULSE_HISTORY:-$STATE_DIR/history.jsonl}"
 CURSOR="$STATE_DIR/server.cursor"
@@ -20,7 +20,7 @@ trap 'rm -f "$TMP"' EXIT
 
 ssh "$SERVER" "syspulse export --since $LAST_TS" > "$TMP"
 
-# Nur Punkte mit ts > LAST_TS anhängen (Export ist inklusiv → Duplikate am Rand vermeiden)
+# Append only points with ts > LAST_TS (export is inclusive → avoid duplicates at the edge)
 awk -v last="$LAST_TS" '
   match($0, /"timestamp":[0-9]+/) {
     ts = substr($0, RSTART + 14, RLENGTH - 14) + 0

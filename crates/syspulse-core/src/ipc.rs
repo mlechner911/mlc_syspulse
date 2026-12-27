@@ -1,10 +1,10 @@
 //! IPC zwischen `daemon` und `export`.
 //!
-//! `tsink` hält sein Verzeichnis exklusiv — ein zweiter Prozess kann die DB
-//! nicht parallel öffnen. Deshalb liest `export` im laufenden Betrieb über
+//! `tsink` holds its directory exclusively — a second process cannot open the DB
+//! in parallel. So `export` reads through
 //! diesen Socket (Unix-Domain-Socket bzw. Windows Named Pipe `\\.\pipe\syspulse`,
 //! eine JSON-Anfrage pro Verbindung, JSONL-Antwort bis EOF).
-//! Steht kein Daemon, fällt `export` auf den direkten DB-Zugriff zurück.
+//! Without a running daemon, `export` falls back to direct DB access.
 
 use crate::config;
 use serde::{Deserialize, Serialize};
@@ -34,13 +34,13 @@ pub struct Point {
     pub value: f64,
 }
 
-/// Harte Obergrenze pro Export — schützt vor absurden Ausgabemengen
-/// (RAM bleibt durch Streaming in jedem Fall klein; stattdessen
-/// `--since`/`--last`/`--bucket` für große Ranges nutzen).
+/// Hard cap per export — protects against absurd output sizes
+/// (RAM stays small via streaming either way; use
+/// `--since`/`--last`/`--bucket` for large ranges).
 pub const MAX_EXPORT_POINTS: usize = 1_000_000;
 
-/// Streamt Punkte lazy aus tsink (Query-Iterator pro Serie) an `on_point`,
-/// ohne die Range im RAM zu sammeln.
+/// Streams points lazily from tsink (Query iterator per series) to `on_point`
+/// without collecting the range in RAM.
 pub fn stream_points<F>(
     db: &Database,
     req: &Request,
@@ -74,7 +74,7 @@ where
                     count += 1;
                     if count > MAX_EXPORT_POINTS {
                         return Err(format!(
-                            "Export umfasst mehr als {MAX_EXPORT_POINTS} Punkte — bitte Zeitfenster verkleinern (--since/--last) oder --bucket nutzen"
+                            "export would exceed {MAX_EXPORT_POINTS} points — narrow the time range (--since/--last) or use --bucket"
                         )
                         .into());
                     }
@@ -106,7 +106,7 @@ pub fn serve(
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let _ = std::fs::remove_file(&path); // stale Socket eines abgestürzten Daemons
+    let _ = std::fs::remove_file(&path); // stale socket of a crashed daemon
     let listener = UnixListener::bind(&path).ok()?;
     listener.set_nonblocking(true).ok()?;
     eprintln!("syspulse daemon: IPC {}", path.display());
@@ -299,12 +299,12 @@ fn open_storage(data_dir: Option<PathBuf>) -> Result<crate::storage::Storage, Bo
     let max_storage_mb = cfg.as_ref().map(|c| c.max_storage_mb).unwrap_or(512);
     let path = data_dir
         .or_else(config::data_dir)
-        .ok_or("kein Datenverzeichnis ermittelbar (XDG/HOME fehlt?)")?;
+        .ok_or("cannot determine data directory (XDG/HOME missing?)")?;
     crate::storage::Storage::open(&path, retention_days, max_storage_mb)
 }
 
-/// Frischer Live-Snapshot (wie `syspulse now`) als Punkte — für `--include-now`.
-/// Netz-Deltas werden aus der gemessenen Rate × `network_secs` geschätzt,
+/// Fresh live snapshot (like `syspulse now`) as points — for `--include-now`.
+/// Net deltas are estimated as measured rate × `network_secs`,
 /// da ein einzelner Snapshot kein “seit letztem Tick” kennt.
 fn live_points(metrics: &[String]) -> Vec<Point> {
     use crate::metrics::Kind;
@@ -396,7 +396,7 @@ pub fn run_export(
             let d = humantime::parse_duration(b)
                 .map_err(|e| -> Box<dyn std::error::Error> { format!("--bucket '{b}': {e}").into() })?;
             if d.as_secs() == 0 {
-                return Err("--bucket muss > 0 sein".into());
+                return Err("--bucket must be > 0".into());
             }
             Some(d.as_secs() as i64)
         }
@@ -413,7 +413,7 @@ pub fn run_export(
     };
 
     // Streaming: Punkte werden einzeln durchgereicht, nie als Gesamtliste im RAM gehalten.
-    // Live-Punkte (kleine Liste) dienen zugleich als Dedup-Schlüssel für dieselbe Sekunde.
+    // Live points (small list) double as the dedup key for the same second.
     let live: Vec<Point> = if include_now { live_points(&req.metrics) } else { Vec::new() };
     let live_keys: std::collections::HashSet<(String, BTreeMap<String, String>, i64)> =
         live.iter().map(|p| (p.metric.clone(), p.labels.clone(), p.timestamp)).collect();
@@ -437,7 +437,7 @@ pub fn run_export(
     }
 
     let via_ipc = ipc_available();
-    // Direktzugriff nur öffnen, wenn kein Daemon antwortet
+    // Only open direct access when no daemon answers
     let direct_storage = if via_ipc {
         None
     } else {
@@ -445,7 +445,7 @@ pub fn run_export(
     };
 
     if let Some(bucket_secs) = bucket_secs {
-        // Aggregation im Stream: RAM ~ Anzahl Buckets × Serien, unabhängig von der Punktezahl
+        // Aggregation in-stream: RAM ~ buckets × series, independent of point count
         let mut buckets: BTreeMap<(String, BTreeMap<String, String>, i64), (f64, u64)> = BTreeMap::new();
         {
             let add = |pt: Point, buckets: &mut BTreeMap<(String, BTreeMap<String, String>, i64), (f64, u64)>| {
@@ -472,7 +472,7 @@ pub fn run_export(
             write_point(&mut out, &pt)?;
         }
     } else {
-        // Pro Metrik streamen (alphabetisch wie früher sortiert), Live-Punkte ans Ende der jeweiligen Metrik
+        // Stream per metric (sorted alphabetically), live points appended to each metric
         let mut metrics = req.metrics.clone();
         metrics.sort();
         metrics.dedup();
@@ -533,8 +533,8 @@ mod tests {
         assert_eq!(p.timestamp, 100);
         assert_eq!(p.value, 12.5);
 
-        let err = parse_point_line(r#"{"error":"zu viele Punkte"}"#).unwrap_err();
-        assert!(err.to_string().contains("zu viele Punkte"));
+        let err = parse_point_line(r#"{"error":"too many points"}"#).unwrap_err();
+        assert!(err.to_string().contains("too many points"));
     }
 
     #[test]
@@ -543,7 +543,7 @@ mod tests {
         let eth = [Label::new("iface", "eno1")];
         db.insert_labeled("net_rx_bytes", &eth, 100, 1000_u64).unwrap();
         db.insert_labeled("net_rx_bytes", &eth, 200, 1500_u64).unwrap();
-        db.insert_labeled("net_rx_bytes", &eth, 300, 9999_u64).unwrap(); // außerhalb der Range
+        db.insert_labeled("net_rx_bytes", &eth, 300, 9999_u64).unwrap(); // outside the range
         db.insert("cpu_usage", 150, 42.5_f64).unwrap();
 
         let req = Request {

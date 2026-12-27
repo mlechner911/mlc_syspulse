@@ -1,10 +1,10 @@
 [Unit]
-Description=syspulse System-Monitoring Daemon
+Description=syspulse system monitoring daemon
 After=network.target
 
 [Service]
 Type=simple
-# Pfad ggf. anpassen (Standard-Annahme: ~/.local/bin/syspulse)
+# Adjust the path if needed (default assumption: ~/.local/bin/syspulse)
 ExecStart=%h/.local/bin/syspulse daemon
 Restart=on-failure
 RestartSec=5

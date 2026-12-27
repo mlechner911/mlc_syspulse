@@ -1,5 +1,5 @@
 [Unit]
-Description=syspulse Client-Sync (SSH-Abruf der Historie)
+Description=syspulse client sync (fetch history over SSH)
 After=network-online.target
 Wants=network-online.target
 

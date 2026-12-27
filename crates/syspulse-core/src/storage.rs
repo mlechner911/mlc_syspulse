@@ -23,7 +23,7 @@ impl Storage {
         Ok(Self { db })
     }
 
-    /// Thread-sicheres Handle für den IPC-Server (Phase 4).
+    /// Thread-safe handle for the IPC server.
     pub fn database(&self) -> Database {
         self.db.clone()
     }
@@ -45,7 +45,7 @@ impl Storage {
         Ok(())
     }
 
-    /// Bereichsabfrage für Phase 4 (`export`); Labs/Points unverändert durchgereicht.
+    /// Range query for `export`; labels/points passed through unchanged.
     #[allow(dead_code)]
     pub fn read_metric(
         &self,
@@ -57,7 +57,7 @@ impl Storage {
     }
 }
 
-/// Snapshot → tsink-Rows gemäß Datenmodell.
+/// Snapshot → tsink rows per the data model.
 /// `prev_net`: iface → (rx_total, tx_total) vom letzten Tick; gespeichert wird das Delta.
 pub fn snapshot_to_rows(
     snap: &Snapshot,
@@ -92,7 +92,7 @@ pub fn snapshot_to_rows(
         ));
     }
     for n in &snap.networks {
-        // Erster Tick je iface: kein Delta möglich → nur Counter merken.
+        // First tick per iface: no delta possible → just remember the counter.
         let Some((rx0, tx0)) = prev_net.insert(n.iface.clone(), (n.rx_bytes_total, n.tx_bytes_total)) else { continue };
         rows.push(Row::with_labels(
             "net_rx_bytes",
@@ -153,7 +153,7 @@ mod tests {
         let temp_gpu = find("temp_gpu_c").unwrap();
         assert_eq!(temp_gpu.labels(), &[Label::new("gpu", "0")]);
         assert_eq!(find("disk_used_bytes").unwrap().labels(), &[Label::new("mount", "/")]);
-        // Erster Tick: kein Netz-Delta möglich
+        // First tick: no net delta possible
         assert!(find("net_rx_bytes").is_none());
         assert!(find("net_tx_bytes").is_none());
     }

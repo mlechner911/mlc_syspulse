@@ -1,0 +1,36 @@
+[package]
+name = "syspulse-core"
+version = "0.1.0" # keep in sync with root Cargo.toml / VERSION
+edition = "2021"
+description = "Core library of syspulse: config, detection, metrics, storage, daemon, IPC"
+license = "MIT"
+repository = "https://github.com/mlechner911/mlc_syspulse"
+
+[dependencies]
+ctrlc = { version = "3", features = ["termination"] }
+directories = "6"
+humantime = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sysinfo = "0.33"
+toml = "0.8"
+tsink = "1.1.0"
+nvml-wrapper = { version = "0.10", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+] }
+
+[features]
+nvidia = ["dep:nvml-wrapper"]

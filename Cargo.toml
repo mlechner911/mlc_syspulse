@@ -1,40 +1,22 @@
+[workspace]
+members = ["crates/syspulse-core"]
+
 [package]
 name = "syspulse"
 version = "0.1.0"
 edition = "2021"
-description = "Minimalistisches, root-freies System-Monitoring (CPU, RAM, GPU, Netz, Disk) in Rust"
+description = "Minimalist, root-free system monitoring (CPU, RAM, GPU, network, disk) in Rust"
 license = "MIT"
 repository = "https://github.com/mlechner911/mlc_syspulse"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-sysinfo = "0.33"
-serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+syspulse-core = { path = "crates/syspulse-core" }
 toml = "0.8"
-directories = "6"
-humantime = "2"
-ctrlc = { version = "3", features = ["termination"] }
-nvml-wrapper = { version = "0.10", optional = true }
-tsink = "1.1.0"
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
-
-[target.'cfg(windows)'.dependencies]
-windows = { version = "0.58", features = [
-    "Win32_Foundation",
-    "Win32_NetworkManagement_IpHelper",
-    "Win32_NetworkManagement_Ndis",
-    "Win32_Networking_WinSock",
-    "Win32_Security",
-    "Win32_Storage_FileSystem",
-    "Win32_System_IO",
-    "Win32_System_Pipes",
-] }
 
 [features]
-nvidia = ["dep:nvml-wrapper"]
+nvidia = ["syspulse-core/nvidia"]
 
 [profile.release]
 strip = true

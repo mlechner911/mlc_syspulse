@@ -71,6 +71,9 @@ disks = ["/", "/mnt/data"]
 network_interfaces = ["eth0"]
 gpu = true
 cpu_temp_sensor = "Package id 0"   # von `detect` erkannt (Intel/coretemp bzw. AMD: "Tctl")
+
+[meta]                             # wird nur von `detect` geschrieben; der Daemon ignoriert es
+skipped_network_interfaces = ["enp1s0"]   # physische NICs ohne Link/IP/Default-Route
 ```
 
 Detection filtert automatisch Pseudo-Dateisysteme (`tmpfs`, `overlay`, …),
@@ -166,8 +169,9 @@ cargo build --release --features nvidia   # GPU-Auslastung via NVML
 ```
 
 Ersteinrichtung (Build, Plattform-Hinweise, Troubleshooting): [`setup.md`](setup.md).
-Dateistruktur: `src/main.rs` (CLI), `config.rs`, `detect.rs`, `metrics.rs`,
-`storage.rs` (tsink), `daemon.rs`, `ipc.rs` (Socket + Export).
+Dateistruktur: `src/main.rs` (CLI), `crates/syspulse-core/` (gemeinsame
+Bibliothek: `config.rs`, `detect.rs`, `metrics.rs`, `storage.rs` (tsink),
+`daemon.rs`, `ipc.rs` (Socket + Export)).
 
 Versionierung: Die Version steht in [`VERSION`](VERSION) und muss mit
 `Cargo.toml` übereinstimmen (prüft `build.rs` beim Build).

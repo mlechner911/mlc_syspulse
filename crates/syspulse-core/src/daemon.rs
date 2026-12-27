@@ -28,14 +28,14 @@ pub fn run(
         None => match crate::config::config_path() {
             Some(p) if p.exists() => Config::load(&p)?,
             _ => {
-                eprintln!("syspulse daemon: keine Config gefunden, nutze Live-Detect");
+                eprintln!("syspulse daemon: no config found, using live detection");
                 crate::detect::detect()
             }
         },
     };
     let data_path = data_dir
         .or_else(crate::config::data_dir)
-        .ok_or("kein Datenverzeichnis ermittelbar (XDG/HOME fehlt?)")?;
+        .ok_or("cannot determine data directory (XDG/HOME missing?)")?;
     let storage = Storage::open(&data_path, cfg.retention_days, cfg.max_storage_mb)?;
     eprintln!(
         "syspulse daemon: db={} retention={}d flush={}s",
@@ -49,7 +49,7 @@ pub fn run(
         let stop = stop.clone();
         move || stop.store(true, Ordering::SeqCst)
     })?;
-    // IPC-Server für `export` (tsink sperrt sein Verzeichnis exklusiv).
+    // IPC server for `export` (tsink locks its directory exclusively).
     let _ipc_server = crate::ipc::serve(storage.database(), stop.clone());
 
     let now = Instant::now();
@@ -70,7 +70,7 @@ pub fn run(
     })
     .collect();
     if schedules.is_empty() {
-        return Err("alle Intervalle sind 0 — nichts zu tun".into());
+        return Err("all intervals are 0 — nothing to do".into());
     }
 
     let mounts: Vec<String> = if cfg.targets.disks.is_empty() {
@@ -96,7 +96,7 @@ pub fn run(
         storage.write_batch(buffer)?;
         storage.flush()?;
         buffer.clear();
-        eprintln!("syspulse daemon: flush {n} Punkte");
+        eprintln!("syspulse daemon: flushed {n} points");
         Ok(())
     };
 
@@ -111,7 +111,7 @@ pub fn run(
         if !due.is_empty() {
             let snap = collect(&due, Some(&mounts), Some(&ifaces), SAMPLE_MS, cfg.targets.cpu_temp_sensor.as_deref());
             buffer.extend(snapshot_to_rows(&snap, &mut prev_net));
-            // Drift-frei nachführen; verpasste Zeiten überspringen statt aufzuholen.
+            // Advance drift-free; skip missed ticks instead of catching up.
             let after = Instant::now();
             for s in schedules.iter_mut().filter(|s| due.contains(&s.kind)) {
                 s.next_at += s.interval;
@@ -128,7 +128,7 @@ pub fn run(
 
         let next = schedules.iter().map(|s| s.next_at).min().expect("nicht leer");
         let sleep = next.saturating_duration_since(Instant::now());
-        // In kleinen Häppchen schlafen, damit SIGTERM/SIGINT zeitnah wirkt.
+        // Sleep in small chunks so SIGTERM/SIGINT is noticed promptly.
         let chunk = Duration::from_millis(200);
         let mut remaining = sleep;
         while remaining > Duration::ZERO && !stop.load(Ordering::SeqCst) {
@@ -138,9 +138,9 @@ pub fn run(
         }
     }
 
-    eprintln!("syspulse daemon: Signal empfangen, flushe …");
+    eprintln!("syspulse daemon: signal received, flushing …");
     flush(&mut buffer, &storage)?;
     storage.close()?;
-    eprintln!("syspulse daemon: beendet");
+    eprintln!("syspulse daemon: exited");
     Ok(())
 }
