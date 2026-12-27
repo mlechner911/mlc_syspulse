@@ -173,3 +173,5 @@ File layout: `src/main.rs` (CLI), `crates/syspulse-core/` (shared library:
 
 Versioning: the version lives in [`VERSION`](VERSION) and must match
 `Cargo.toml` (`build.rs` enforces this at build time).
+
+Open items and known gaps: [`todo.md`](todo.md).

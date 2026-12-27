@@ -175,3 +175,5 @@ Bibliothek: `config.rs`, `detect.rs`, `metrics.rs`, `storage.rs` (tsink),
 
 Versionierung: Die Version steht in [`VERSION`](VERSION) und muss mit
 `Cargo.toml` übereinstimmen (prüft `build.rs` beim Build).
+
+Offene Punkte und bekannte Einschränkungen: [`todo.md`](todo.md).
