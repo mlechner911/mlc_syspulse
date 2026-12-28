@@ -27,7 +27,7 @@ cargo build --release --features nvidia
 Verify the build:
 
 ```bash
-./target/release/syspulse --version     # syspulse 0.1.0 (see VERSION)
+./target/release/syspulse --version     # syspulse 0.2.0 (see VERSION)
 ./target/release/syspulse --help
 ```
 

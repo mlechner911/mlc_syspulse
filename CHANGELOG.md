@@ -6,7 +6,9 @@ Numbers such as B-20261228-01 refer to our internal tracker and can be skipped.
 
 ## [Unreleased]
 
-No version has been released yet; `VERSION` is 0.1.0.
+## [0.2.0] - 2026-12-28
+
+First release. "Changed" and "Fixed" are for those who built 0.1.0 from source.
 
 ### Added
 

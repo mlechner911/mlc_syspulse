@@ -2,7 +2,7 @@
 members = ["crates/syspulse-core"]
 
 [workspace.package]
-version = "0.1.0" # keep in sync with VERSION (checked by build.rs)
+version = "0.2.0" # keep in sync with VERSION (checked by build.rs)
 
 [package]
 name = "syspulse"

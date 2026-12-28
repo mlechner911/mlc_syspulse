@@ -16,11 +16,6 @@ Open items and known gaps. Nothing here is blocking; the tool is usable as-is.
 
 - [x] CI and release builds with GitHub Actions: `.github/workflows/build.yml`.
 
-## Release
-
-- [ ] First release 0.2.0: raise `VERSION` and `Cargo.toml`, move the changelog section,
-      push the tag `v0.2.0`; GitHub Actions creates the draft.
-
 ## Known limitations (by design, not bugs)
 
 - Storage engine `tsink` locks its data directory exclusively — the IPC socket
