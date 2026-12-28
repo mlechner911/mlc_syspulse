@@ -1,0 +1,59 @@
+# Complexity recorded for this project: functions over the threshold, with
+# the values they had when they were recorded.
+#
+# 'cbm analyze --type complexity --baseline <file>' fails on a function over
+# the threshold that is not listed here, and on a listed one whose
+# cyclomatic or cognitive value rose. A ratchet: what is here may stay, what
+# is added may not. '--update-baseline' records the current values — new
+# functions, lower values after a refactoring, and removes what is gone.
+#
+# A reason on an entry is kept: say why a function is allowed to stay as it
+# is (a parser's dispatch over every node kind). In code you own, a
+# 'cbm-ignore: decomposition — why' comment above the function does the same.
+
+findings:
+    - key: crates/syspulse-core/src/daemon.rs:run
+      rule: complexity
+      verdict: accepted
+      cyclomatic: 19
+      cognitive: 40
+    - key: crates/syspulse-core/src/detect.rs:select_networks
+      rule: complexity
+      verdict: accepted
+      cyclomatic: 8
+      cognitive: 19
+    - key: crates/syspulse-core/src/detect.rs:windows_signals_build
+      rule: complexity
+      verdict: accepted
+      cyclomatic: 15
+      cognitive: 31
+    - key: crates/syspulse-core/src/ipc.rs:live_points
+      rule: complexity
+      verdict: accepted
+      cyclomatic: 24
+      cognitive: 38
+    - key: crates/syspulse-core/src/ipc.rs:run_export
+      rule: complexity
+      verdict: accepted
+      cyclomatic: 27
+      cognitive: 88
+    - key: crates/syspulse-core/src/ipc.rs:stream_points
+      rule: complexity
+      verdict: accepted
+      cyclomatic: 7
+      cognitive: 19
+    - key: crates/syspulse-core/src/metrics.rs:collect
+      rule: complexity
+      verdict: accepted
+      cyclomatic: 24
+      cognitive: 71
+    - key: crates/syspulse-core/src/metrics.rs:linux_gpu_temperature
+      rule: complexity
+      verdict: accepted
+      cyclomatic: 8
+      cognitive: 28
+    - key: src/main.rs:run_now
+      rule: complexity
+      verdict: accepted
+      cyclomatic: 8
+      cognitive: 28

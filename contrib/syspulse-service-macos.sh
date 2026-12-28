@@ -62,7 +62,7 @@ load_service() {
 cmd_install() {
     need_macos
     if [ ! -x "$BIN_SRC" ]; then
-        echo "Binary fehlt ($BIN_SRC) — baue Release…"
+        echo "binary missing ($BIN_SRC) — building release…"
         run cargo build --release --manifest-path "$REPO_ROOT/Cargo.toml"
         # dry-run built nothing; use test binary for the file copy if present
         [ -x "$BIN_SRC" ] || BIN_SRC="$(command -v syspulse || true)"
@@ -71,7 +71,7 @@ cmd_install() {
     install -m 0755 "$BIN_SRC" "$BIN_DIR/syspulse"
 
     # Fill template with real paths
-    sed -e "s|/PFAD/ZU/syspulse|$BIN_DIR/syspulse|g" \
+    sed -e "s|/PATH/TO/syspulse|$BIN_DIR/syspulse|g" \
         -e "s|/tmp/syspulse.out.log|$LOG_DIR/syspulse.out.log|g" \
         -e "s|/tmp/syspulse.err.log|$LOG_DIR/syspulse.err.log|g" \
         "$SCRIPT_DIR/com.user.syspulse.plist" > "$PLIST_DST"

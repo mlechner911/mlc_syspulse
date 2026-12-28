@@ -27,5 +27,14 @@ Thumbs.db
 # private Klone (dochub-cli mlcai attach) — nicht Teil dieses Repos
 /.mlcai/
 
+# Test machines of `task test:mac` / `task test:win` (never in the repo)
+.hosts.env
+
+# Reports of local checks
+reports/
+
+# Task cache
+.task/
+
 # Local MCP client configuration
 .mcp.json

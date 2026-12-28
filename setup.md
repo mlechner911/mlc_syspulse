@@ -111,6 +111,21 @@ systemctl --user enable --now syspulse
   C cross toolchain, because `tsink`'s `zstd-sys` dependency compiles C
   sources — a plain `cargo check --target ...` is not sufficient.
 
+## Testing on macOS and Windows
+
+`tests/cli.rs` drives the built binary end to end (detect, live snapshot, daemon,
+export with and without a daemon). `task test:mac` and `task test:win` run the
+whole suite natively on other machines over SSH. Name them in `.hosts.env`,
+which Git ignores (several hosts: separate with spaces):
+
+```bash
+MAC_HOSTS=user@mac.example
+WIN_HOSTS=user@windows.example
+```
+
+The hosts need Rust, `tar`, key-based SSH access and a C toolchain (Xcode command
+line tools or MSVC Build Tools). Stop a running syspulse daemon there first.
+
 ## Troubleshooting
 
 | Symptom | Likely cause / fix |

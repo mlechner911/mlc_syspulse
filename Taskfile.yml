@@ -1,0 +1,105 @@
+version: '3'
+
+# MAC_HOSTS and WIN_HOSTS for the remote tests; not in the repo (see setup.md).
+dotenv: ['.hosts.env']
+
+vars:
+  BINARY: target/release/syspulse
+
+tasks:
+  default:
+    cmds: [task --list]
+    silent: true
+
+  build:
+    desc: "Release binary → target/release/syspulse, checked against VERSION"
+    cmds:
+      - cargo build --release --locked
+      - test "$({{.BINARY}} --version)" = "syspulse $(cat VERSION)"
+
+  build:nvidia:
+    desc: "Release binary with NVIDIA metrics (NVML)"
+    cmds:
+      - cargo build --release --locked --features nvidia
+
+  fmt:
+    desc: "Format the source code"
+    cmds:
+      - cargo fmt --all
+
+  lint:
+    desc: "rustfmt check, clippy with and without nvidia, shellcheck"
+    cmds:
+      - cargo fmt --all --check
+      - cargo clippy --workspace --all-targets --locked -- -D warnings
+      - cargo clippy --workspace --all-targets --locked --features nvidia -- -D warnings
+      - shellcheck scripts/*.sh contrib/*.sh
+
+  test:
+    desc: "Unit and end-to-end tests on this machine"
+    cmds:
+      - cargo test --workspace --locked
+
+  test:mac:
+    desc: "The same tests natively on MAC_HOSTS (.hosts.env) over SSH"
+    requires:
+      vars: [MAC_HOSTS]
+    cmds:
+      - scripts/test-remote.sh unix {{.MAC_HOSTS}}
+
+  test:win:
+    desc: "The same tests natively on WIN_HOSTS (.hosts.env) over SSH"
+    requires:
+      vars: [WIN_HOSTS]
+    cmds:
+      - scripts/test-remote.sh windows {{.WIN_HOSTS}}
+
+  test:all:
+    desc: "Tests on Linux, macOS and Windows at the same time"
+    deps: [test, 'test:mac', 'test:win']
+
+  audit:
+    desc: "Known vulnerabilities and unmaintained crates (cargo audit)"
+    cmds:
+      - cargo audit
+
+  complexity:
+    desc: "Fails on a new function from complexity 15 on, or a recorded one that got worse"
+    cmds:
+      - cbm analyze -t complexity --threshold 15 --baseline complexity-baseline.yaml .
+
+  complexity:update:
+    desc: "Update the complexity baseline after an improvement or a move"
+    cmds:
+      - cbm analyze -t complexity --threshold 15 --baseline complexity-baseline.yaml --update-baseline .
+
+  semgrep:
+    desc: "Static security check: report, short version, comparison with the verdicts"
+    preconditions:
+      - sh: command -v mlc-semgrep-baseline
+        msg: "mlc-semgrep-* helpers are not installed."
+    cmds:
+      - mkdir -p reports
+      # atomic: an aborted run must not leave half a report behind
+      - semgrep scan --config {{.CONFIG | default "p/rust --config p/secrets"}} --json --quiet --jobs 4 --output reports/.semgrep.tmp.json . || true
+      - mv reports/.semgrep.tmp.json reports/semgrep.json
+      - mlc-semgrep-summary reports/semgrep.json
+      - mlc-semgrep-baseline --report reports/semgrep.json --baseline semgrep-baseline.yaml
+
+  semgrep:review:
+    desc: "Add new findings for judgement (then enter verdict and reason by hand)"
+    cmds:
+      - mlc-semgrep-baseline --report reports/semgrep.json --baseline semgrep-baseline.yaml --update
+
+  semgrep:new:
+    desc: "Only what was added since a reference point; fails, for CI"
+    cmds:
+      - semgrep scan --config {{.CONFIG | default "p/rust --config p/secrets"}} --baseline-commit {{.SINCE | default "origin/main"}} --error --quiet --jobs 4 .
+
+  check:
+    desc: "Everything before a merge, without the remote tests"
+    cmds:
+      - task: lint
+      - task: test
+      - task: audit
+      - task: complexity

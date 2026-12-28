@@ -18,6 +18,7 @@ LAST_TS=$(cat "$CURSOR" 2>/dev/null || echo 0)
 TMP=$(mktemp)
 trap 'rm -f "$TMP"' EXIT
 
+# shellcheck disable=SC2029 # the cursor is meant to expand here
 ssh "$SERVER" "syspulse export --since $LAST_TS" > "$TMP"
 
 # Append only points with ts > LAST_TS (export is inclusive → avoid duplicates at the edge)

@@ -54,7 +54,7 @@ Manual works too:
 ```bash
 mkdir -p ~/Library/LaunchAgents ~/.local/bin
 cp contrib/com.user.syspulse.plist ~/Library/LaunchAgents/
-# in the plist replace /PFAD/ZU/syspulse with the real binary path
+# in the plist replace /PATH/TO/syspulse with the real binary path
 launchctl load ~/Library/LaunchAgents/com.user.syspulse.plist
 ```
 

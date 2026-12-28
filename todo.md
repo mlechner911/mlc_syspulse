@@ -11,9 +11,8 @@ Open items and known gaps. Nothing here is blocking; the tool is usable as-is.
 - [ ] Runtime-test the `nvidia` feature on a host with a healthy NVIDIA driver
       (GPU utilization + temperature via NVML). On the development machine the
       driver does not answer, so this path is unverified.
-- [ ] Optional: end-to-end test (start daemon → collect → export) as an
-      integration test; currently covered by unit tests (21) and manual
-      smoke tests only.
+- [x] End-to-end test (start daemon → collect → export): `tests/cli.rs`, also run
+      on macOS and Windows with `task test:mac` / `task test:win`.
 
 ## Infrastructure
 

@@ -52,7 +52,7 @@ function Test-Task {
 
 function Install-Service {
     if (-not (Test-Path $BinSrc)) {
-        Write-Host "Binary fehlt ($BinSrc) - baue Release..."
+        Write-Host "binary missing ($BinSrc) - building release..."
         Invoke-Step { cargo build --release --manifest-path (Join-Path $RepoRoot "Cargo.toml") } "cargo build --release"
     }
 
