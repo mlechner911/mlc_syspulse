@@ -2,16 +2,18 @@ use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-fn default_max_storage_mb() -> u32 {
+fn default_memory_budget_mb() -> u32 {
     512
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     pub retention_days: u32,
-    /// Hartes Speicherbudget der DB in MB (tsink memory budget); 0 = unbegrenzt.
-    #[serde(default = "default_max_storage_mb")]
-    pub max_storage_mb: u32,
+    /// RAM budget of the DB engine in MB (tsink write admission); 0 = unlimited.
+    /// This does not limit the size on disk — only `retention_days` does.
+    /// `max_storage_mb` is the former, misleading name and is still accepted.
+    #[serde(default = "default_memory_budget_mb", alias = "max_storage_mb")]
+    pub memory_budget_mb: u32,
     #[serde(default)]
     pub intervals: Intervals,
     #[serde(default)]
@@ -81,7 +83,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             retention_days: 365,
-            max_storage_mb: 512,
+            memory_budget_mb: 512,
             intervals: Intervals::default(),
             targets: Targets::default(),
             meta: None,
@@ -132,7 +134,7 @@ mod tests {
     fn defaults_when_fields_missing() {
         let cfg: Config = toml::from_str("retention_days = 30\n").unwrap();
         assert_eq!(cfg.retention_days, 30);
-        assert_eq!(cfg.max_storage_mb, 512);
+        assert_eq!(cfg.memory_budget_mb, 512);
         assert_eq!(cfg.intervals.cpu_secs, 60);
         assert_eq!(cfg.intervals.memory_secs, 60);
         assert_eq!(cfg.intervals.gpu_secs, 60);
@@ -147,11 +149,11 @@ mod tests {
     #[test]
     fn explicit_values_win_over_defaults() {
         let cfg: Config = toml::from_str(
-            "retention_days = 7\nmax_storage_mb = 0\n[intervals]\ncpu_secs = 5\ndisk_secs = 9\n\
+            "retention_days = 7\nmemory_budget_mb = 0\n[intervals]\ncpu_secs = 5\ndisk_secs = 9\n\
              [targets]\ndisks = [\"/\"]\nnetwork_interfaces = [\"eno1\"]\ngpu = true\ncpu_temp_sensor = \"Tctl\"\n",
         )
         .unwrap();
-        assert_eq!(cfg.max_storage_mb, 0);
+        assert_eq!(cfg.memory_budget_mb, 0);
         assert_eq!(cfg.intervals.cpu_secs, 5);
         assert_eq!(cfg.intervals.disk_secs, 9);
         assert_eq!(cfg.intervals.memory_secs, 60); // untouched field keeps default
@@ -161,10 +163,16 @@ mod tests {
     }
 
     #[test]
+    fn former_max_storage_mb_key_is_still_read() {
+        let cfg: Config = toml::from_str("retention_days = 30\nmax_storage_mb = 64\n").unwrap();
+        assert_eq!(cfg.memory_budget_mb, 64);
+    }
+
+    #[test]
     fn roundtrip_and_sensor_omitted_when_none() {
         let cfg = Config::default();
         let text = toml::to_string(&cfg).unwrap();
-        assert!(text.contains("max_storage_mb = 512"));
+        assert!(text.contains("memory_budget_mb = 512"));
         assert!(!text.contains("cpu_temp_sensor")); // skip_serializing_if
         let back: Config = toml::from_str(&text).unwrap();
         assert_eq!(back.retention_days, 365);

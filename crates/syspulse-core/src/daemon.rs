@@ -36,7 +36,7 @@ pub fn run(
     let data_path = data_dir
         .or_else(crate::config::data_dir)
         .ok_or("cannot determine data directory (XDG/HOME missing?)")?;
-    let storage = Storage::open(&data_path, cfg.retention_days, cfg.max_storage_mb)?;
+    let storage = Storage::open(&data_path, cfg.retention_days, cfg.memory_budget_mb)?;
     eprintln!(
         "syspulse daemon: db={} retention={}d flush={}s",
         data_path.display(),

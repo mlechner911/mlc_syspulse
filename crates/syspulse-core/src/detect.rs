@@ -470,7 +470,7 @@ pub fn detect() -> Config {
     let selection = detect_network_selection();
     Config {
         retention_days: 365,
-        max_storage_mb: 512,
+        memory_budget_mb: 512,
         intervals: Intervals::default(),
         targets: Targets {
             disks: detect_disks(),

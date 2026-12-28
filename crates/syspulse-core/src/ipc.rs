@@ -326,11 +326,11 @@ fn open_storage(
         }
     });
     let retention_days = cfg.as_ref().map(|c| c.retention_days).unwrap_or(365);
-    let max_storage_mb = cfg.as_ref().map(|c| c.max_storage_mb).unwrap_or(512);
+    let memory_budget_mb = cfg.as_ref().map(|c| c.memory_budget_mb).unwrap_or(512);
     let path = data_dir
         .or_else(config::data_dir)
         .ok_or("cannot determine data directory (XDG/HOME missing?)")?;
-    crate::storage::Storage::open(&path, retention_days, max_storage_mb)
+    crate::storage::Storage::open(&path, retention_days, memory_budget_mb)
 }
 
 /// Fresh live snapshot (like `syspulse now`) as points — for `--include-now`.
