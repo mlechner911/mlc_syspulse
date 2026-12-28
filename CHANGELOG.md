@@ -10,6 +10,8 @@ No version has been released yet; `VERSION` is 0.1.0.
 
 ### Added
 
+- Binaries for Linux (x86-64, ARM64, ARMv7), macOS and Windows, and an installer: `install.sh` and `install.ps1`.
+- Linux: the service script turns on lingering, so the daemon also runs while nobody is logged in.
 - New metrics `uptime_secs`, `swap_used_bytes` and `swap_total_bytes` in `now`, the daemon and `export`; `uptime_secs = 0` or `swap_secs = 0` under `[intervals]` turns recording off.
 - `syspulse stop` stops the running daemon and waits until its data is saved.
 
@@ -22,6 +24,7 @@ No version has been released yet; `VERSION` is 0.1.0.
 
 ### Fixed
 
+- Installing the service again now also replaces the running daemon on Linux and Windows.
 - Windows: stopping or restarting the service lost up to 10 minutes of measurements. (B-20261228-03)
 - Windows: `export` returned no data, without an error, while the daemon was running.
 - macOS: large exports were cut off, without an error, while the daemon was running.

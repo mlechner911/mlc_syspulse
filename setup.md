@@ -121,10 +121,15 @@ which Git ignores (several hosts: separate with spaces):
 ```bash
 MAC_HOSTS=user@mac.example
 WIN_HOSTS=user@windows.example
+ARM_HOST=user@arm64.example
 ```
 
 The hosts need Rust, `tar`, key-based SSH access and a C toolchain (Xcode command
 line tools or MSVC Build Tools). Stop a running syspulse daemon there first.
+
+The ARM tests (`task test:arm64`, `task test:armv7`) are cross-compiled here with
+[cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild) and zig and run in an
+Alpine container; `ARM_HOST` only needs Docker. ARMv7 runs locally through QEMU.
 
 ## Troubleshooting
 

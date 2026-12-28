@@ -11,15 +11,38 @@ Speicherung ([tsink](https://crates.io/crates/tsink)).
 - Keine Systemdienste nötig, keine Root-Rechte (inkl. GPU-Metriken)
 - Live-Abfrage zustandslos — auch ohne laufenden Daemon
 - Historie per IPC/SSH lückenlos nachladen (inkrementeller Sync)
-- Linux (getestet), macOS/Windows über `sysinfo` vorgesehen
+- Linux (x86-64, ARM64, ARMv7), macOS und Windows
 - Lizenz: [MIT](LICENSE) · Version: siehe [VERSION](VERSION)
+
+## Installation
+
+Ab Version 0.2 gibt es Binaries für Linux (x86-64, ARM64, ARMv7; statisch, für jede
+Distribution), macOS (Apple Silicon, Intel) und Windows (x86-64). Ohne Root; der Download
+wird mit seiner SHA-256-Summe geprüft und landet in `~/.local/bin`:
+
+```bash
+curl -fsSL https://github.com/mlechner911/mlc_syspulse/releases/latest/download/install.sh | sh
+# Daemon zusätzlich als Benutzer-Dienst einrichten:
+curl -fsSL https://github.com/mlechner911/mlc_syspulse/releases/latest/download/install.sh | sh -s -- --service
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://github.com/mlechner911/mlc_syspulse/releases/latest/download/install.ps1 | iex
+# Daemon zusätzlich als geplante Aufgabe einrichten:
+$env:SYSPULSE_SERVICE = 1; irm https://github.com/mlechner911/mlc_syspulse/releases/latest/download/install.ps1 | iex
+```
+
+`wget -qO- … | sh` geht ebenso. Die Archive liegen auch auf der
+[Release-Seite](https://github.com/mlechner911/mlc_syspulse/releases).
+
+NVIDIA-Werte sind in den Binaries nicht enthalten. Dafür selbst bauen:
+`cargo build --release --features nvidia`.
 
 ## Schnellstart
 
 ```bash
-cargo build --release                     # Binary: target/release/syspulse
-cargo build --release --features nvidia   # mit NVIDIA-GPU-Auslastung via NVML
-
 syspulse detect                           # schreibt ~/.config/syspulse/config.toml
 syspulse now --pretty                     # Live-Snapshot
 syspulse daemon &                         # Zeitreihen sammeln (strg-C / SIGTERM flusht)

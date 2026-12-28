@@ -1,6 +1,6 @@
 version: '3'
 
-# MAC_HOSTS and WIN_HOSTS for the remote tests; not in the repo (see setup.md).
+# MAC_HOSTS, WIN_HOSTS and ARM_HOST for the remote tests; not in the repo (see setup.md).
 dotenv: ['.hosts.env']
 
 vars:
@@ -33,7 +33,7 @@ tasks:
       - cargo fmt --all --check
       - cargo clippy --workspace --all-targets --locked -- -D warnings
       - cargo clippy --workspace --all-targets --locked --features nvidia -- -D warnings
-      - shellcheck scripts/*.sh contrib/*.sh
+      - shellcheck install.sh scripts/*.sh contrib/*.sh
 
   test:
     desc: "Unit and end-to-end tests on this machine"
@@ -54,9 +54,29 @@ tasks:
     cmds:
       - scripts/test-remote.sh windows {{.WIN_HOSTS}}
 
+  test:arm64:
+    desc: "The same tests as static ARM64 binary in a container on ARM_HOST (.hosts.env)"
+    requires:
+      vars: [ARM_HOST]
+    cmds:
+      - scripts/test-arm.sh arm64 {{.ARM_HOST}}
+
+  test:armv7:
+    desc: "The same tests as static ARMv7 binary in a local container (QEMU)"
+    cmds:
+      - scripts/test-arm.sh armv7
+
   test:all:
-    desc: "Tests on Linux, macOS and Windows at the same time"
-    deps: [test, 'test:mac', 'test:win']
+    desc: "Tests on Linux (x86-64, ARM), macOS and Windows at the same time"
+    deps: [test, 'test:mac', 'test:win', 'test:arm64', 'test:armv7']
+
+  package:linux:
+    desc: "Static Linux binaries as archives → dist/ (releases are built by GitHub Actions)"
+    cmds:
+      - cargo zigbuild --release --locked --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl --target armv7-unknown-linux-musleabihf
+      - scripts/package.sh target/x86_64-unknown-linux-musl/release/syspulse linux-x64
+      - scripts/package.sh target/aarch64-unknown-linux-musl/release/syspulse linux-arm64
+      - scripts/package.sh target/armv7-unknown-linux-musleabihf/release/syspulse linux-armv7
 
   audit:
     desc: "Known vulnerabilities and unmaintained crates (cargo audit)"

@@ -11,15 +11,38 @@ Gorilla-compressed storage ([tsink](https://crates.io/crates/tsink)).
 - No system services required, no root privileges (including GPU metrics)
 - Stateless live queries — works even without a running daemon
 - History can be backfilled gaplessly over IPC/SSH (incremental sync)
-- Linux (tested); macOS/Windows provided for via `sysinfo`
+- Linux (x86-64, ARM64, ARMv7), macOS and Windows
 - License: [MIT](LICENSE) · Version: see [VERSION](VERSION)
+
+## Install
+
+From version 0.2 on there are binaries for Linux (x86-64, ARM64, ARMv7; static, any
+distribution), macOS (Apple silicon, Intel) and Windows (x86-64). No root needed; the
+download is checked against its SHA-256 sum and goes to `~/.local/bin`:
+
+```bash
+curl -fsSL https://github.com/mlechner911/mlc_syspulse/releases/latest/download/install.sh | sh
+# also set up the daemon as a user service:
+curl -fsSL https://github.com/mlechner911/mlc_syspulse/releases/latest/download/install.sh | sh -s -- --service
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://github.com/mlechner911/mlc_syspulse/releases/latest/download/install.ps1 | iex
+# also set up the daemon as a scheduled task:
+$env:SYSPULSE_SERVICE = 1; irm https://github.com/mlechner911/mlc_syspulse/releases/latest/download/install.ps1 | iex
+```
+
+`wget -qO- … | sh` works as well. The archives are also on the
+[releases page](https://github.com/mlechner911/mlc_syspulse/releases).
+
+NVIDIA GPU metrics are not part of the binaries. For them, build from source:
+`cargo build --release --features nvidia`.
 
 ## Quick start
 
 ```bash
-cargo build --release                     # binary: target/release/syspulse
-cargo build --release --features nvidia   # with NVIDIA GPU utilization via NVML
-
 syspulse detect                           # writes ~/.config/syspulse/config.toml
 syspulse now --pretty                     # live snapshot
 syspulse daemon &                         # collect time series (Ctrl-C / SIGTERM flushes)

@@ -38,3 +38,4 @@ reports/
 
 # Local MCP client configuration
 .mcp.json
+/dist/

@@ -20,7 +20,8 @@ impl Storage {
             cfg = cfg.with_retention(Duration::from_secs(retention_days as u64 * 86_400));
         }
         if memory_budget_mb > 0 {
-            cfg = cfg.with_memory_budget((memory_budget_mb as usize) * 1024 * 1024);
+            // Saturating: from 4096 MB on this does not fit into 32 bits (ARMv7).
+            cfg = cfg.with_memory_budget((memory_budget_mb as usize).saturating_mul(1024 * 1024));
         }
         let db = cfg.open(path)?;
         Ok(Self { db })
