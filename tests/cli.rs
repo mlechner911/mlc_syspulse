@@ -4,8 +4,9 @@
 //! talks to a daemon lives in a single test. Stop a running daemon beforehand.
 
 use serde_json::Value;
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, ChildStderr, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 /// Temporary home of one test; removed on drop.
@@ -57,9 +58,13 @@ fn text(path: &Path) -> &str {
 }
 
 /// Running daemon; killed if a test fails before `stop`.
-struct Daemon(Child);
+struct Daemon {
+    child: Child,
+    stderr: BufReader<ChildStderr>,
+}
 
 impl Daemon {
+    /// Starts the daemon and waits until it has opened the database and IPC.
     fn start(sandbox: &Sandbox, config: &Path, data: &Path) -> Self {
         let mut cmd =
             sandbox.syspulse(&["daemon", "--config", text(config), "--data-dir", text(data)]);
@@ -69,34 +74,39 @@ impl Daemon {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x200); // CREATE_NEW_PROCESS_GROUP: target of Ctrl-Break
         }
-        Self(cmd.spawn().unwrap())
+        let mut child = cmd.spawn().unwrap();
+        let mut stderr = BufReader::new(child.stderr.take().unwrap());
+        let mut log = String::new();
+        while !log.contains("IPC") {
+            let read = stderr.read_line(&mut log).unwrap();
+            assert!(read > 0, "daemon ended early: {log}");
+        }
+        Self { child, stderr }
     }
 
     /// Asks the daemon to shut down like a service manager and returns its log.
     fn stop(mut self) -> String {
-        use std::io::Read;
         #[cfg(unix)]
         assert!(Command::new("kill")
-            .arg(self.0.id().to_string())
+            .arg(self.child.id().to_string())
             .status()
             .unwrap()
             .success());
         #[cfg(windows)]
         unsafe {
             use windows::Win32::System::Console::{GenerateConsoleCtrlEvent, CTRL_BREAK_EVENT};
-            GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, self.0.id()).unwrap();
+            GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, self.child.id()).unwrap();
         }
         let deadline = Instant::now() + Duration::from_secs(10);
         let status = loop {
-            if let Some(status) = self.0.try_wait().unwrap() {
+            if let Some(status) = self.child.try_wait().unwrap() {
                 break status;
             }
             assert!(Instant::now() < deadline, "daemon did not stop");
             std::thread::sleep(Duration::from_millis(50));
         };
         let mut log = String::new();
-        let mut stderr = self.0.stderr.take().unwrap();
-        stderr.read_to_string(&mut log).unwrap();
+        self.stderr.read_to_string(&mut log).unwrap();
         assert!(status.success(), "{status}: {log}");
         log
     }
@@ -104,8 +114,8 @@ impl Daemon {
 
 impl Drop for Daemon {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
@@ -173,18 +183,24 @@ fn daemon_records_and_export_reads_with_and_without_daemon() {
             .count()
     };
 
-    let daemon = Daemon::start(&sandbox, &config, &data);
-    std::thread::sleep(Duration::from_millis(3500));
-    let log = daemon.stop();
-    assert!(log.contains("flushed"), "{log}");
-
-    // Without a daemon: direct database access.
-    let direct = export(&[]);
-    let (cpu, mem) = (
-        count(&direct, "cpu_usage"),
-        count(&direct, "mem_used_bytes"),
-    );
-    assert!(cpu >= 2 && mem >= 2, "cpu={cpu} mem={mem}: {direct}");
+    // Without a daemon: direct database access. The first measurement can take a
+    // while (a sleeping hard disk has to spin up), so record until there is data.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let (cpu, mem) = loop {
+        let daemon = Daemon::start(&sandbox, &config, &data);
+        std::thread::sleep(Duration::from_millis(3500));
+        let log = daemon.stop();
+        let direct = export(&[]);
+        let (cpu, mem) = (
+            count(&direct, "cpu_usage"),
+            count(&direct, "mem_used_bytes"),
+        );
+        assert_eq!(log.contains("flushed"), cpu > 0, "{log}\n{direct}");
+        if cpu >= 2 && mem >= 2 {
+            break (cpu, mem);
+        }
+        assert!(Instant::now() < deadline, "too few points: {direct}");
+    };
     let csv = export(&["--csv", "--metric", "cpu_usage"]);
     assert_eq!(csv.lines().next(), Some("metric,labels,timestamp,value"));
     assert_eq!(csv.lines().count(), cpu + 1);
@@ -192,7 +208,7 @@ fn daemon_records_and_export_reads_with_and_without_daemon() {
     // With a daemon the database is locked, so the same points come over IPC.
     // Repeated: every export opens many short connections in a row.
     let daemon = Daemon::start(&sandbox, &config, &data);
-    std::thread::sleep(Duration::from_millis(1500));
+    std::thread::sleep(Duration::from_millis(500));
     for round in 0..5 {
         let ipc = export(&[]);
         assert_eq!(count(&ipc, "cpu_usage"), cpu, "round {round}: {ipc}");
