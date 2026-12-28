@@ -15,8 +15,8 @@ findings:
     - key: crates/syspulse-core/src/daemon.rs:run
       rule: complexity
       verdict: accepted
-      cyclomatic: 19
-      cognitive: 40
+      cyclomatic: 15
+      cognitive: 38
     - key: crates/syspulse-core/src/detect.rs:select_networks
       rule: complexity
       verdict: accepted

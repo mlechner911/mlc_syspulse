@@ -86,6 +86,16 @@ function Start-Service {
 }
 
 function Stop-Service {
+    # Ending the task kills the daemon, which would lose up to 10 minutes of
+    # measurements, so let it save its data and exit first.
+    if (Test-Path $BinDst) {
+        Invoke-Step {
+            & $BinDst stop
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "the daemon did not confirm that its data is saved"
+            }
+        } "$BinDst stop"
+    }
     Invoke-Step { Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue } "Stop-ScheduledTask -TaskName $TaskName"
 }
 

@@ -85,7 +85,7 @@ impl Daemon {
     }
 
     /// Asks the daemon to shut down like a service manager and returns its log.
-    fn stop(mut self) -> String {
+    fn stop(self) -> String {
         #[cfg(unix)]
         assert!(Command::new("kill")
             .arg(self.child.id().to_string())
@@ -97,6 +97,11 @@ impl Daemon {
             use windows::Win32::System::Console::{GenerateConsoleCtrlEvent, CTRL_BREAK_EVENT};
             GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, self.child.id()).unwrap();
         }
+        self.wait()
+    }
+
+    /// Waits until the daemon has ended by itself and returns its log.
+    fn wait(mut self) -> String {
         let deadline = Instant::now() + Duration::from_secs(10);
         let status = loop {
             if let Some(status) = self.child.try_wait().unwrap() {
@@ -215,5 +220,21 @@ fn daemon_records_and_export_reads_with_and_without_daemon() {
         assert_eq!(count(&ipc, "mem_used_bytes"), mem, "round {round}: {ipc}");
     }
     assert_eq!(export(&["--bucket", "1h", "--metric", "nope"]), "");
-    daemon.stop();
+
+    // `stop` returns when everything is saved: the points measured since the start
+    // are there right away, and a new daemon can open the database.
+    std::thread::sleep(Duration::from_millis(3500));
+    stdout_ok(&sandbox.run(&["stop"]));
+    let saved = count(&export(&[]), "cpu_usage");
+    assert!(saved > cpu, "{saved} <= {cpu}");
+    let log = daemon.wait();
+    assert!(log.contains("flushed") && log.contains("exited"), "{log}");
+
+    let daemon = Daemon::start(&sandbox, &config, &data);
+    assert!(count(&export(&[]), "cpu_usage") >= saved);
+    stdout_ok(&sandbox.run(&["stop"]));
+    daemon.wait();
+    let idle = sandbox.run(&["stop"]);
+    stdout_ok(&idle);
+    assert!(String::from_utf8_lossy(&idle.stderr).contains("no daemon"));
 }

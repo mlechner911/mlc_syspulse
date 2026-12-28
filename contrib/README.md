@@ -65,7 +65,7 @@ Per-user task (starts at logon, no admin account/service needed):
 ```powershell
 .\contrib\syspulse-service-windows.ps1 install    # copy binary, run detect if needed, register + start task
 .\contrib\syspulse-service-windows.ps1 start
-.\contrib\syspulse-service-windows.ps1 stop
+.\contrib\syspulse-service-windows.ps1 stop       # save buffered data, then stop
 .\contrib\syspulse-service-windows.ps1 restart
 .\contrib\syspulse-service-windows.ps1 status
 .\contrib\syspulse-service-windows.ps1 uninstall  # remove task (binary/config/DB stay)

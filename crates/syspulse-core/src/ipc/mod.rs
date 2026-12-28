@@ -1,16 +1,17 @@
-//! IPC between `daemon` and `export`.
+//! IPC between `daemon` and the commands `export` and `stop`.
 //!
 //! `tsink` holds its directory exclusively — a second process cannot open the DB
 //! in parallel. So `export` reads through this endpoint (Unix domain socket or
 //! Windows named pipe): one JSON request per connection, answered with JSON
 //! Lines. The last line is `{"end":true}` or `{"error":"…"}`; without it the
-//! reply is incomplete.
+//! reply is incomplete. A stop request is answered once the daemon has saved its
+//! data and closed the database.
 
 mod client;
 mod server;
 
 pub use client::{connect, Connection};
-pub use server::serve;
+pub use server::{serve, Server};
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -19,13 +20,21 @@ use tsink::{Database, MetricSeries};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Request {
     pub metrics: Vec<String>,
     /// Unix seconds, inclusive.
     pub from: i64,
     /// Unix seconds, exclusive.
     pub to: i64,
+}
+
+/// What a client can send.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+enum Message {
+    Export(Request),
+    Stop { stop: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -186,7 +195,7 @@ mod tests {
         #[cfg(windows)]
         let endpoint = PathBuf::from(format!(r"\\.\pipe\{name}"));
         let stop = Arc::new(AtomicBool::new(false));
-        server::serve_on(endpoint.clone(), db, stop.clone()).unwrap();
+        let _server = server::serve_on(Some(endpoint.clone()), db, stop.clone());
         let connection = (0..100)
             .find_map(|_| {
                 std::thread::sleep(Duration::from_millis(20));

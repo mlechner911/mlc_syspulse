@@ -8,6 +8,10 @@ Numbers such as B-20261228-01 refer to our internal tracker and can be skipped.
 
 No version has been released yet; `VERSION` is 0.1.0.
 
+### Added
+
+- `syspulse stop` stops the running daemon and waits until its data is saved.
+
 ### Changed
 
 - `max_storage_mb` is now `memory_budget_mb`: it limits RAM, never disk space. The old name still works. (B-20261228-01)
@@ -17,6 +21,7 @@ No version has been released yet; `VERSION` is 0.1.0.
 
 ### Fixed
 
+- Windows: stopping or restarting the service lost up to 10 minutes of measurements. (B-20261228-03)
 - Windows: `export` returned no data, without an error, while the daemon was running.
 - macOS: large exports were cut off, without an error, while the daemon was running.
 - `export` reports an error if the daemon disappears while data is being read.

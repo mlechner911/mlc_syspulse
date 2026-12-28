@@ -1,6 +1,6 @@
-//! `export` side: one request to a running daemon.
+//! Client side: one request to a running daemon.
 
-use super::{endpoint, Point, Request, Result};
+use super::{endpoint, Message, Point, Request, Result};
 use serde::Deserialize;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
@@ -29,7 +29,19 @@ impl Connection {
     where
         F: FnMut(Point) -> Result<()>,
     {
-        (&self.0).write_all(format!("{}\n", serde_json::to_string(req)?).as_bytes())?;
+        self.send(&Message::Export(req.clone()), on_point)
+    }
+
+    /// Asks the daemon to stop and waits until it has saved its data.
+    pub fn stop(self) -> Result<()> {
+        self.send(&Message::Stop { stop: true }, &mut |_| Ok(()))
+    }
+
+    fn send<F>(self, message: &Message, on_point: &mut F) -> Result<()>
+    where
+        F: FnMut(Point) -> Result<()>,
+    {
+        (&self.0).write_all(format!("{}\n", serde_json::to_string(message)?).as_bytes())?;
         read_reply(BufReader::new(self.0), on_point)
     }
 }
@@ -79,7 +91,7 @@ where
         }
     }
     // The output would be incomplete, so this must not pass as success.
-    Err("the daemon ended the connection before the export was complete (if syspulse was just updated, restart the daemon)".into())
+    Err("the daemon closed the connection before its answer was complete (if syspulse was just updated, restart the daemon)".into())
 }
 
 #[cfg(test)]

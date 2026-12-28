@@ -57,6 +57,8 @@ enum Command {
         #[arg(long)]
         data_dir: Option<PathBuf>,
     },
+    /// Stop the running daemon and wait until it has saved its data
+    Stop,
     /// Export history (via IPC from the daemon, direct DB access otherwise)
     Export {
         /// Unix timestamp (inclusive) — incremental sync
@@ -210,6 +212,7 @@ fn main() -> ExitCode {
             sample_ms,
         } => run_now(only, disks, nets, pretty, json, sample_ms),
         Command::Daemon { config, data_dir } => daemon::run(config, data_dir),
+        Command::Stop => daemon::stop(),
         Command::Export {
             since,
             last,

@@ -33,6 +33,7 @@ syspulse export --last 1h                 # history as JSON Lines
 | `syspulse detect` | Detect hardware (disks, NICs, GPU), write `config.toml` (`--force`, `--json`, `--output`, `--include-down`) |
 | `syspulse now` | Stateless live snapshot (`--only cpu,mem,gpu,net,disk,temp`, `--disk <mount>`, `--net <iface>`, `--sample-ms 250`, `--pretty`) |
 | `syspulse daemon` | Background service: samples at configured intervals into the tsink DB (`--config`, `--data-dir`) |
+| `syspulse stop` | Stop the running daemon and wait until it has saved its data |
 | `syspulse export` | Fetch history (`--since <unix_ts>`, `--last <1h\|24h\|7d>`, `--metric <name>`, `--bucket <5m>`, `--csv`, `--include-now`) |
 
 The default output of `now` and `export` is compact JSON/JSONL — meant
@@ -95,7 +96,7 @@ and only included with `--include-down`.
   `--since`/`--last`/`--bucket` for larger ranges.
 - **Scheduler:** each metric has its own drift-free interval; the daemon
   buffers in memory and flushes every 10 minutes (batch) as well as on
-  SIGINT/SIGTERM.
+  SIGINT/SIGTERM and `syspulse stop`.
 - **IPC:** while the daemon is running, `export` reads through a Unix
   socket (`$XDG_RUNTIME_DIR/syspulse.sock`; Windows: named pipe
   `\\.\pipe\syspulse`) because tsink locks its directory exclusively.

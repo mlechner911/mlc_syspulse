@@ -19,20 +19,35 @@ struct Schedule {
     next_at: Instant,
 }
 
+/// `syspulse stop`: ends the running daemon and waits until it has saved its data.
+pub fn stop() -> Result<(), Box<dyn std::error::Error>> {
+    match crate::ipc::connect() {
+        Some(connection) => connection.stop(),
+        None => {
+            eprintln!("no daemon is running");
+            Ok(())
+        }
+    }
+}
+
+fn load_config(path: Option<PathBuf>) -> Result<Config, Box<dyn std::error::Error>> {
+    if let Some(path) = path {
+        return Config::load(&path);
+    }
+    match crate::config::config_path() {
+        Some(path) if path.exists() => Config::load(&path),
+        _ => {
+            eprintln!("syspulse daemon: no config found, using live detection");
+            Ok(crate::detect::detect())
+        }
+    }
+}
+
 pub fn run(
     config_path: Option<PathBuf>,
     data_dir: Option<PathBuf>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let cfg: Config = match &config_path {
-        Some(p) => Config::load(p)?,
-        None => match crate::config::config_path() {
-            Some(p) if p.exists() => Config::load(&p)?,
-            _ => {
-                eprintln!("syspulse daemon: no config found, using live detection");
-                crate::detect::detect()
-            }
-        },
-    };
+    let cfg = load_config(config_path)?;
     let data_path = data_dir
         .or_else(crate::config::data_dir)
         .ok_or("cannot determine data directory (XDG/HOME missing?)")?;
@@ -49,8 +64,8 @@ pub fn run(
         let stop = stop.clone();
         move || stop.store(true, Ordering::SeqCst)
     })?;
-    // IPC server for `export` (tsink locks its directory exclusively).
-    let _ipc_server = crate::ipc::serve(storage.database(), stop.clone());
+    // IPC server for `export` (tsink locks its directory exclusively) and `stop`.
+    let ipc_server = crate::ipc::serve(storage.database(), stop.clone());
 
     let now = Instant::now();
     let mut schedules: Vec<Schedule> = vec![
@@ -151,9 +166,10 @@ pub fn run(
         }
     }
 
-    eprintln!("syspulse daemon: signal received, flushing …");
-    flush(&mut buffer, &storage)?;
-    storage.close()?;
+    eprintln!("syspulse daemon: stopping, flushing …");
+    let saved = flush(&mut buffer, &storage).and_then(|()| storage.close());
+    ipc_server.finish(&saved);
+    saved?;
     eprintln!("syspulse daemon: exited");
     Ok(())
 }

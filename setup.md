@@ -46,7 +46,7 @@ syspulse now --pretty
 syspulse now --only cpu,gpu,temp
 
 # 3. Collect time series in the background
-syspulse daemon &          # Ctrl-C / SIGTERM flushes the buffer
+syspulse daemon &          # Ctrl-C, SIGTERM and `syspulse stop` flush the buffer
 
 # 4. Read history back (JSON Lines, or --csv)
 syspulse export --last 1h
