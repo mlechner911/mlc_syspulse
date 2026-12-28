@@ -120,6 +120,10 @@ impl Config {
         std::fs::write(path, toml::to_string(self)?)?;
         Ok(())
     }
+    /// The config at the default path; None if it is missing or unreadable.
+    pub fn load_default() -> Option<Self> {
+        Self::load(&config_path()?).ok()
+    }
     pub fn load(path: &std::path::Path) -> Result<Self, Box<dyn std::error::Error>> {
         let s = std::fs::read_to_string(path)?;
         Ok(toml::from_str(&s)?)

@@ -206,7 +206,7 @@ fn daemon_records_and_export_reads_with_and_without_daemon() {
     assert_eq!(csv.lines().count(), cpu + 1);
 
     // With a daemon the database is locked, so the same points come over IPC.
-    // Repeated: every export opens many short connections in a row.
+    // Repeated: the daemon has to be ready for the next connection right away.
     let daemon = Daemon::start(&sandbox, &config, &data);
     std::thread::sleep(Duration::from_millis(500));
     for round in 0..5 {

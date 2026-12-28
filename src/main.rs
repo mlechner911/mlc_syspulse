@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::process::ExitCode;
-use syspulse_core::{config, daemon, detect, ipc, metrics};
+use syspulse_core::{config, daemon, detect, export, metrics};
 
 #[derive(Parser)]
 #[command(name = "syspulse", version, about = "Minimalist system monitoring")]
@@ -218,7 +218,15 @@ fn main() -> ExitCode {
             csv,
             include_now,
             data_dir,
-        } => ipc::run_export(since, last, metric, bucket, csv, include_now, data_dir),
+        } => export::run(export::Options {
+            since,
+            last,
+            metric,
+            bucket,
+            csv,
+            include_now,
+            data_dir,
+        }),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

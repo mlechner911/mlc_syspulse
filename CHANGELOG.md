@@ -11,10 +11,14 @@ No version has been released yet; `VERSION` is 0.1.0.
 ### Changed
 
 - `max_storage_mb` is now `memory_budget_mb`: it limits RAM, never disk space. The old name still works. (B-20261228-01)
+- `export` is about ten times faster on Linux and macOS while the daemon is running. (T-20261228-01)
+- The limit of 1 million points now applies per metric with `--bucket` too.
+- After an update, restart the daemon: `export` and daemon must be the same version.
 
 ### Fixed
 
 - Windows: `export` returned no data, without an error, while the daemon was running.
+- macOS: large exports were cut off, without an error, while the daemon was running.
 - `export` reports an error if the daemon disappears while data is being read.
 - macOS: reinstalling the service failed when a config already existed. (B-20261228-02)
 - Windows: the service script looked for the config in the wrong folder. (B-20261228-02)

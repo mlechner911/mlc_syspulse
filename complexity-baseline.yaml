@@ -27,21 +27,6 @@ findings:
       verdict: accepted
       cyclomatic: 15
       cognitive: 31
-    - key: crates/syspulse-core/src/ipc.rs:live_points
-      rule: complexity
-      verdict: accepted
-      cyclomatic: 24
-      cognitive: 38
-    - key: crates/syspulse-core/src/ipc.rs:run_export
-      rule: complexity
-      verdict: accepted
-      cyclomatic: 27
-      cognitive: 88
-    - key: crates/syspulse-core/src/ipc.rs:stream_points
-      rule: complexity
-      verdict: accepted
-      cyclomatic: 7
-      cognitive: 19
     - key: crates/syspulse-core/src/metrics.rs:collect
       rule: complexity
       verdict: accepted

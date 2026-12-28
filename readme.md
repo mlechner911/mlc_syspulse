@@ -91,7 +91,7 @@ and only included with `--include-down`.
   `memory_budget_mb` (default 512 MB, formerly `max_storage_mb`) limits
   the engine's RAM use when writing. Exports stream point-by-point (RAM stays
   flat regardless of range size; bucket aggregation only holds
-  per-bucket sums) and are capped at 1M points; use
+  per-bucket sums) and are capped at 1M points per metric; use
   `--since`/`--last`/`--bucket` for larger ranges.
 - **Scheduler:** each metric has its own drift-free interval; the daemon
   buffers in memory and flushes every 10 minutes (batch) as well as on
@@ -171,7 +171,7 @@ cargo build --release --features nvidia   # GPU utilization via NVML
 First-time setup (build, platform notes, troubleshooting): [`setup.md`](setup.md).
 File layout: `src/main.rs` (CLI), `crates/syspulse-core/` (shared library:
 `config.rs`, `detect.rs`, `metrics.rs`, `storage.rs` (tsink), `daemon.rs`,
-`ipc.rs` (socket + export)).
+`ipc/` (socket or pipe between daemon and export), `export.rs`, `live.rs`).
 
 Versioning: the version lives in [`VERSION`](VERSION) and must match
 `Cargo.toml` (`build.rs` enforces this at build time).
