@@ -24,8 +24,11 @@ pub const ALL_METRICS: &[&str] = &[
     "mem_used_bytes",
     "net_rx_bytes",
     "net_tx_bytes",
+    "swap_total_bytes",
+    "swap_used_bytes",
     "temp_cpu_c",
     "temp_gpu_c",
+    "uptime_secs",
 ];
 
 const DEFAULT_RANGE_SECS: i64 = 86_400;

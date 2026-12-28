@@ -10,6 +10,7 @@ No version has been released yet; `VERSION` is 0.1.0.
 
 ### Added
 
+- New metrics `uptime_secs`, `swap_used_bytes` and `swap_total_bytes` in `now`, the daemon and `export`; `uptime_secs = 0` or `swap_secs = 0` under `[intervals]` turns recording off.
 - `syspulse stop` stops the running daemon and waits until its data is saved.
 
 ### Changed

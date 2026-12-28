@@ -71,9 +71,11 @@ pub fn run(
     let mut schedules: Vec<Schedule> = vec![
         (Kind::Cpu, cfg.intervals.cpu_secs),
         (Kind::Mem, cfg.intervals.memory_secs),
+        (Kind::Swap, cfg.intervals.swap_secs),
         (Kind::Gpu, cfg.intervals.gpu_secs),
         (Kind::Net, cfg.intervals.network_secs),
         (Kind::Temp, cfg.intervals.temp_secs),
+        (Kind::Uptime, cfg.intervals.uptime_secs),
         (Kind::Disk, cfg.intervals.disk_secs),
     ]
     .into_iter()

@@ -9,4 +9,6 @@ pub mod export;
 pub mod ipc;
 mod live;
 pub mod metrics;
+pub mod pretty;
 pub mod storage;
+mod swap;

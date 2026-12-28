@@ -34,6 +34,7 @@ fn d60() -> u64 {
     60
 }
 
+/// Seconds between two measurements of the daemon; 0 = do not record.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Intervals {
     #[serde(default = "d60")]
@@ -41,11 +42,15 @@ pub struct Intervals {
     #[serde(default = "d60")]
     pub memory_secs: u64,
     #[serde(default = "d60")]
+    pub swap_secs: u64,
+    #[serde(default = "d60")]
     pub gpu_secs: u64,
     #[serde(default = "d60")]
     pub network_secs: u64,
     #[serde(default = "d60")]
     pub temp_secs: u64,
+    #[serde(default = "d60")]
+    pub uptime_secs: u64,
     #[serde(default = "disk_default")]
     pub disk_secs: u64,
 }
@@ -57,9 +62,11 @@ impl Default for Intervals {
         Self {
             cpu_secs: 60,
             memory_secs: 60,
+            swap_secs: 60,
             gpu_secs: 60,
             network_secs: 60,
             temp_secs: 60,
+            uptime_secs: 60,
             disk_secs: 3600,
         }
     }
@@ -144,6 +151,8 @@ mod tests {
         assert_eq!(cfg.intervals.gpu_secs, 60);
         assert_eq!(cfg.intervals.network_secs, 60);
         assert_eq!(cfg.intervals.temp_secs, 60);
+        assert_eq!(cfg.intervals.swap_secs, 60);
+        assert_eq!(cfg.intervals.uptime_secs, 60);
         assert_eq!(cfg.intervals.disk_secs, 3600);
         assert!(cfg.targets.disks.is_empty());
         assert!(!cfg.targets.gpu);

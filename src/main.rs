@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::process::ExitCode;
-use syspulse_core::{config, daemon, detect, export, metrics};
+use syspulse_core::{config, daemon, detect, export, metrics, pretty};
 
 #[derive(Parser)]
 #[command(name = "syspulse", version, about = "Minimalist system monitoring")]
@@ -29,7 +29,7 @@ enum Command {
     },
     /// Stateless live snapshot
     Now {
-        /// Only these metrics: cpu,mem,gpu,net,disk,temp (comma-separated, repeatable)
+        /// Only these metrics: cpu,mem,swap,gpu,net,disk,temp,uptime (comma-separated, repeatable)
         #[arg(long, value_delimiter = ',')]
         only: Vec<String>,
         /// Only this mountpoint (repeatable)
@@ -187,7 +187,7 @@ fn run_now(
             .and_then(|c| c.targets.cpu_temp_sensor.as_deref()),
     );
     if pretty {
-        println!("{}", metrics::render_pretty(&snap));
+        println!("{}", pretty::render_pretty(&snap));
     } else {
         println!("{}", serde_json::to_string(&snap)?);
     }

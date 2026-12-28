@@ -3,7 +3,7 @@
 use crate::config::Config;
 use crate::ipc::Point;
 use crate::metrics::{collect, Kind, Snapshot};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 const SAMPLE_MS: u64 = 250;
 
@@ -36,10 +36,12 @@ fn kind_of(metric: &str) -> Option<Kind> {
     match metric {
         "cpu_usage" => Some(Kind::Cpu),
         "mem_used_bytes" | "mem_total_bytes" => Some(Kind::Mem),
+        "swap_used_bytes" | "swap_total_bytes" => Some(Kind::Swap),
         "gpu_usage" => Some(Kind::Gpu),
         "net_rx_bytes" | "net_tx_bytes" => Some(Kind::Net),
         "disk_used_bytes" | "disk_total_bytes" => Some(Kind::Disk),
         "temp_cpu_c" | "temp_gpu_c" => Some(Kind::Temp),
+        "uptime_secs" => Some(Kind::Uptime),
         _ => None,
     }
 }
@@ -55,29 +57,17 @@ fn or_detect(configured: Vec<String>, detect: fn() -> Vec<String>) -> Vec<String
 /// Net deltas are estimated as measured rate × `net_interval`, because a single
 /// snapshot does not know what came in since the last tick.
 fn snapshot_to_points(snap: &Snapshot, net_interval: f64) -> Vec<Point> {
-    let point = |metric: &str, label: Option<(&str, &str)>, value: Option<f64>| {
-        value.map(|value| Point {
-            metric: metric.to_string(),
-            labels: label
-                .map(|(name, value)| BTreeMap::from([(name.to_string(), value.to_string())]))
-                .unwrap_or_default(),
-            timestamp: snap.timestamp as i64,
-            value,
-        })
-    };
+    let timestamp = snap.timestamp as i64;
+    let point = |metric, label, value| labeled_point(timestamp, metric, label, value);
+    let int = |value: Option<u64>| value.map(|v| v as f64);
     let gpu = Some(("gpu", "0"));
     let single = [
         point("cpu_usage", None, snap.cpu_usage.map(f64::from)),
-        point(
-            "mem_used_bytes",
-            None,
-            snap.mem_used_bytes.map(|v| v as f64),
-        ),
-        point(
-            "mem_total_bytes",
-            None,
-            snap.mem_total_bytes.map(|v| v as f64),
-        ),
+        point("mem_used_bytes", None, int(snap.mem_used_bytes)),
+        point("mem_total_bytes", None, int(snap.mem_total_bytes)),
+        point("swap_used_bytes", None, int(snap.swap_used_bytes)),
+        point("swap_total_bytes", None, int(snap.swap_total_bytes)),
+        point("uptime_secs", None, int(snap.uptime_secs)),
         point("gpu_usage", gpu, snap.gpu_usage.map(f64::from)),
         point("temp_cpu_c", None, snap.cpu_temp_c.map(f64::from)),
         point("temp_gpu_c", gpu, snap.gpu_temp_c.map(f64::from)),
@@ -104,11 +94,27 @@ fn snapshot_to_points(snap: &Snapshot, net_interval: f64) -> Vec<Point> {
         .collect()
 }
 
+fn labeled_point(
+    timestamp: i64,
+    metric: &str,
+    label: Option<(&str, &str)>,
+    value: Option<f64>,
+) -> Option<Point> {
+    let labels = label.map(|(name, value)| (name.to_string(), value.to_string()));
+    Some(Point {
+        metric: metric.to_string(),
+        labels: labels.into_iter().collect(),
+        timestamp,
+        value: value?,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::export::ALL_METRICS;
     use crate::metrics::{DiskMetric, NetMetric};
+    use std::collections::BTreeMap;
 
     #[test]
     fn every_exported_metric_has_a_live_value() {
@@ -117,6 +123,9 @@ mod tests {
             cpu_usage: Some(12.5),
             mem_used_bytes: Some(2048),
             mem_total_bytes: Some(4096),
+            swap_used_bytes: Some(256),
+            swap_total_bytes: Some(512),
+            uptime_secs: Some(3600),
             gpu_usage: Some(33.0),
             cpu_temp_c: Some(61.0),
             gpu_temp_c: Some(47.0),

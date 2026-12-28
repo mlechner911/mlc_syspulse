@@ -7,10 +7,12 @@ use sysinfo::{Components, Disks, Networks, System};
 pub enum Kind {
     Cpu,
     Mem,
+    Swap,
     Gpu,
     Net,
     Disk,
     Temp,
+    Uptime,
 }
 
 impl Kind {
@@ -18,12 +20,14 @@ impl Kind {
         match s.to_ascii_lowercase().as_str() {
             "cpu" => Ok(Self::Cpu),
             "mem" | "memory" => Ok(Self::Mem),
+            "swap" => Ok(Self::Swap),
             "gpu" => Ok(Self::Gpu),
             "net" | "network" => Ok(Self::Net),
             "disk" => Ok(Self::Disk),
             "temp" | "temperature" | "temps" => Ok(Self::Temp),
+            "uptime" => Ok(Self::Uptime),
             other => Err(format!(
-                "unknown metric '{other}' (allowed: cpu,mem,gpu,net,disk,temp)"
+                "unknown metric '{other}' (allowed: cpu,mem,swap,gpu,net,disk,temp,uptime)"
             )),
         }
     }
@@ -31,10 +35,12 @@ impl Kind {
         [
             Self::Cpu,
             Self::Mem,
+            Self::Swap,
             Self::Gpu,
             Self::Net,
             Self::Disk,
             Self::Temp,
+            Self::Uptime,
         ]
         .into_iter()
         .collect()
@@ -58,7 +64,7 @@ pub struct NetMetric {
     pub tx_bytes_total: u64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Snapshot {
     pub timestamp: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -67,6 +73,14 @@ pub struct Snapshot {
     pub mem_used_bytes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mem_total_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub swap_used_bytes: Option<u64>,
+    /// 0 = no swap configured.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub swap_total_bytes: Option<u64>,
+    /// Seconds since the last boot.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uptime_secs: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gpu_usage: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -292,14 +306,7 @@ pub fn collect(
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0),
-        cpu_usage: None,
-        mem_used_bytes: None,
-        mem_total_bytes: None,
-        gpu_usage: None,
-        cpu_temp_c: None,
-        gpu_temp_c: None,
-        disks: Vec::new(),
-        networks: Vec::new(),
+        ..Snapshot::default()
     };
 
     if kinds.contains(&Kind::Cpu) {
@@ -308,6 +315,13 @@ pub fn collect(
     if kinds.contains(&Kind::Mem) {
         snap.mem_used_bytes = Some(sys.used_memory());
         snap.mem_total_bytes = Some(sys.total_memory());
+    }
+    if kinds.contains(&Kind::Swap) {
+        (snap.swap_used_bytes, snap.swap_total_bytes) = crate::swap::usage().unzip();
+    }
+    if kinds.contains(&Kind::Uptime) {
+        // 0 = could not be read
+        snap.uptime_secs = Some(System::uptime()).filter(|secs| *secs > 0);
     }
     if kinds.contains(&Kind::Gpu) || kinds.contains(&Kind::Temp) {
         let (usage, gpu_temp) = gpu_usage_and_temp();
@@ -320,129 +334,64 @@ pub fn collect(
         }
     }
     if kinds.contains(&Kind::Disk) {
-        let disks = Disks::new_with_refreshed_list();
-        for d in disks.iter() {
-            let mount = d.mount_point().to_string_lossy().into_owned();
-            if let Some(want) = mounts {
-                if !want.iter().any(|w| w == &mount) {
-                    continue;
-                }
-            }
-            let total = d.total_space();
-            snap.disks.push(DiskMetric {
-                mount,
-                used_bytes: total.saturating_sub(d.available_space()),
-                total_bytes: total,
-            });
-        }
-        snap.disks.sort_by(|a, b| a.mount.cmp(&b.mount));
+        snap.disks = disk_metrics(mounts);
     }
     if kinds.contains(&Kind::Net) {
-        let nets = Networks::new_with_refreshed_list();
-        for (name, d) in nets.iter() {
-            if let Some(want) = ifaces {
-                if !want.iter().any(|w| w == name) {
-                    continue;
-                }
-            }
-            let (rx_total, tx_total) = (d.total_received(), d.total_transmitted());
-            let rates = if need_sample && elapsed > 0.0 {
-                networks_before
-                    .iter()
-                    .find(|(n, _, _)| n == name)
-                    .map(|(_, rx0, tx0)| {
-                        (
-                            rx_total.saturating_sub(*rx0) as f64 / elapsed,
-                            tx_total.saturating_sub(*tx0) as f64 / elapsed,
-                        )
-                    })
-            } else {
-                None
-            };
-            snap.networks.push(NetMetric {
-                iface: name.clone(),
-                rx_bps: rates.map(|r| r.0),
-                tx_bps: rates.map(|r| r.1),
-                rx_bytes_total: rx_total,
-                tx_bytes_total: tx_total,
-            });
-        }
-        snap.networks.sort_by(|a, b| a.iface.cmp(&b.iface));
+        let window = need_sample.then_some(elapsed).filter(|secs| *secs > 0.0);
+        snap.networks = net_metrics(ifaces, &networks_before, window);
     }
     snap
 }
 
-pub fn fmt_bytes(n: u64) -> String {
-    const UNITS: [&str; 6] = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
-    let mut v = n as f64;
-    let mut i = 0;
-    while v >= 1024.0 && i < UNITS.len() - 1 {
-        v /= 1024.0;
-        i += 1;
-    }
-    if i == 0 {
-        format!("{n} B")
-    } else {
-        format!("{v:.1} {}", UNITS[i])
-    }
+/// None = everything is wanted.
+fn wanted(filter: Option<&[String]>, name: &str) -> bool {
+    filter.is_none_or(|names| names.iter().any(|n| n == name))
 }
 
-pub fn render_pretty(s: &Snapshot) -> String {
-    let mut out = format!("ts={}", s.timestamp);
-    if let Some(c) = s.cpu_usage {
-        out.push_str(&format!("\nCPU  {c:.1}%"));
-    }
-    if let (Some(u), Some(t)) = (s.mem_used_bytes, s.mem_total_bytes) {
-        let pct = if t > 0 {
-            u as f64 * 100.0 / t as f64
-        } else {
-            0.0
-        };
-        out.push_str(&format!(
-            "\nMEM  {} / {} ({pct:.1}%)",
-            fmt_bytes(u),
-            fmt_bytes(t)
-        ));
-    }
-    if let Some(g) = s.gpu_usage {
-        out.push_str(&format!("\nGPU0 {g:.1}%"));
-    }
-    if let Some(t) = s.cpu_temp_c {
-        out.push_str(&format!("\nTEMP CPU {t:.1}°C"));
-    }
-    if let Some(t) = s.gpu_temp_c {
-        out.push_str(&format!("\nTEMP GPU0 {t:.1}°C"));
-    }
-    for n in &s.networks {
-        match (n.rx_bps, n.tx_bps) {
-            (Some(rx), Some(tx)) => out.push_str(&format!(
-                "\nNET  {} rx {}/s tx {}/s",
-                n.iface,
-                fmt_bytes(rx as u64),
-                fmt_bytes(tx as u64)
-            )),
-            _ => out.push_str(&format!(
-                "\nNET  {} rx {} tx {}",
-                n.iface,
-                fmt_bytes(n.rx_bytes_total),
-                fmt_bytes(n.tx_bytes_total)
-            )),
-        }
-    }
-    for d in &s.disks {
-        let pct = if d.total_bytes > 0 {
-            d.used_bytes as f64 * 100.0 / d.total_bytes as f64
-        } else {
-            0.0
-        };
-        out.push_str(&format!(
-            "\nDISK {} {} / {} ({pct:.1}%)",
-            d.mount,
-            fmt_bytes(d.used_bytes),
-            fmt_bytes(d.total_bytes)
-        ));
-    }
-    out
+fn disk_metrics(mounts: Option<&[String]>) -> Vec<DiskMetric> {
+    let mut metrics: Vec<DiskMetric> = Disks::new_with_refreshed_list()
+        .iter()
+        .map(|d| DiskMetric {
+            mount: d.mount_point().to_string_lossy().into_owned(),
+            used_bytes: d.total_space().saturating_sub(d.available_space()),
+            total_bytes: d.total_space(),
+        })
+        .filter(|d| wanted(mounts, &d.mount))
+        .collect();
+    metrics.sort_by(|a, b| a.mount.cmp(&b.mount));
+    metrics
+}
+
+/// `before`: counters (rx, tx) at the start of the measurement `window` in seconds;
+/// without a window there are no rates.
+fn net_metrics(
+    ifaces: Option<&[String]>,
+    before: &[(String, u64, u64)],
+    window: Option<f64>,
+) -> Vec<NetMetric> {
+    let mut metrics: Vec<NetMetric> = Networks::new_with_refreshed_list()
+        .iter()
+        .filter(|(name, _)| wanted(ifaces, name))
+        .map(|(name, d)| {
+            let (rx, tx) = (d.total_received(), d.total_transmitted());
+            let start = before.iter().find(|(n, _, _)| n == name);
+            let rates = window.zip(start).map(|(secs, (_, rx0, tx0))| {
+                (
+                    rx.saturating_sub(*rx0) as f64 / secs,
+                    tx.saturating_sub(*tx0) as f64 / secs,
+                )
+            });
+            NetMetric {
+                iface: name.clone(),
+                rx_bps: rates.map(|r| r.0),
+                tx_bps: rates.map(|r| r.1),
+                rx_bytes_total: rx,
+                tx_bytes_total: tx,
+            }
+        })
+        .collect();
+    metrics.sort_by(|a, b| a.iface.cmp(&b.iface));
+    metrics
 }
 
 #[cfg(test)]
@@ -458,18 +407,10 @@ mod tests {
         assert_eq!(Kind::parse("disk").unwrap(), Kind::Disk);
         assert_eq!(Kind::parse("temp").unwrap(), Kind::Temp);
         assert_eq!(Kind::parse("temperature").unwrap(), Kind::Temp);
+        assert_eq!(Kind::parse("swap").unwrap(), Kind::Swap);
+        assert_eq!(Kind::parse("uptime").unwrap(), Kind::Uptime);
         assert!(Kind::parse("bogus").is_err());
         assert!(Kind::all().contains(&Kind::Temp));
-    }
-
-    #[test]
-    fn fmt_bytes_units() {
-        assert_eq!(fmt_bytes(0), "0 B");
-        assert_eq!(fmt_bytes(1023), "1023 B");
-        assert_eq!(fmt_bytes(1024), "1.0 KiB");
-        assert_eq!(fmt_bytes(1536), "1.5 KiB");
-        assert_eq!(fmt_bytes(1024 * 1024), "1.0 MiB");
-        assert_eq!(fmt_bytes(3 * 1024 * 1024 * 1024), "3.0 GiB");
     }
 
     #[test]
@@ -509,36 +450,5 @@ mod tests {
 
         let amd: Vec<(String, f32)> = vec![("Tdie".into(), 45.0), ("Tctl".into(), 48.0)];
         assert_eq!(pick_cpu_temp_sensor(&amd, None).unwrap().0, "Tctl");
-    }
-
-    #[test]
-    fn pretty_render_includes_temps() {
-        let snap = Snapshot {
-            timestamp: 42,
-            cpu_usage: Some(12.5),
-            mem_used_bytes: Some(1024),
-            mem_total_bytes: Some(2048),
-            gpu_usage: Some(33.0),
-            cpu_temp_c: Some(61.5),
-            gpu_temp_c: Some(47.0),
-            disks: vec![DiskMetric {
-                mount: "/".into(),
-                used_bytes: 512,
-                total_bytes: 1024,
-            }],
-            networks: vec![NetMetric {
-                iface: "eno1".into(),
-                rx_bps: Some(2048.0),
-                tx_bps: Some(1024.0),
-                rx_bytes_total: 100,
-                tx_bytes_total: 200,
-            }],
-        };
-        let text = render_pretty(&snap);
-        assert!(text.contains("CPU  12.5%"));
-        assert!(text.contains("TEMP CPU 61.5°C"));
-        assert!(text.contains("TEMP GPU0 47.0°C"));
-        assert!(text.contains("NET  eno1 rx 2.0 KiB/s tx 1.0 KiB/s"));
-        assert!(text.contains("DISK / 512 B / 1.0 KiB (50.0%)"));
     }
 }

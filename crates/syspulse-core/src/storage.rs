@@ -74,6 +74,15 @@ pub fn snapshot_to_rows(snap: &Snapshot, prev_net: &mut HashMap<String, (u64, u6
     if let Some(v) = snap.mem_total_bytes {
         rows.push(Row::new("mem_total_bytes", DataPoint::new(ts, v)));
     }
+    if let Some(v) = snap.swap_used_bytes {
+        rows.push(Row::new("swap_used_bytes", DataPoint::new(ts, v)));
+    }
+    if let Some(v) = snap.swap_total_bytes {
+        rows.push(Row::new("swap_total_bytes", DataPoint::new(ts, v)));
+    }
+    if let Some(v) = snap.uptime_secs {
+        rows.push(Row::new("uptime_secs", DataPoint::new(ts, v)));
+    }
     if let Some(v) = snap.gpu_usage {
         rows.push(Row::with_labels(
             "gpu_usage",
@@ -137,6 +146,9 @@ mod tests {
             cpu_usage: Some(12.5),
             mem_used_bytes: Some(2048),
             mem_total_bytes: Some(4096),
+            swap_used_bytes: Some(256),
+            swap_total_bytes: Some(512),
+            uptime_secs: Some(3600),
             gpu_usage: Some(33.0),
             cpu_temp_c: Some(61.0),
             gpu_temp_c: Some(47.0),
@@ -163,6 +175,9 @@ mod tests {
         assert!(find("cpu_usage").is_some());
         assert!(find("mem_used_bytes").is_some());
         assert!(find("mem_total_bytes").is_some());
+        assert!(find("swap_used_bytes").is_some());
+        assert!(find("swap_total_bytes").is_some());
+        assert!(find("uptime_secs").is_some());
         assert!(find("temp_cpu_c").is_some());
         let gpu = find("gpu_usage").unwrap();
         assert_eq!(gpu.labels(), &[Label::new("gpu", "0")]);

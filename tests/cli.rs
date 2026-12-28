@@ -133,11 +133,15 @@ fn version_matches_version_file() {
 
 #[test]
 fn now_reports_this_machine() {
-    let out = Sandbox::new("now").run(&["now", "--only", "cpu,mem,disk,net"]);
+    let out = Sandbox::new("now").run(&["now", "--only", "cpu,mem,swap,disk,net,uptime"]);
     let snap: Value = serde_json::from_str(&stdout_ok(&out)).unwrap();
     assert!((0.0..=100.0).contains(&snap["cpu_usage"].as_f64().unwrap()));
     let used = snap["mem_used_bytes"].as_u64().unwrap();
     assert!(used > 0 && used <= snap["mem_total_bytes"].as_u64().unwrap());
+    assert!(
+        snap["swap_used_bytes"].as_u64().unwrap() <= snap["swap_total_bytes"].as_u64().unwrap()
+    );
+    assert!(snap["uptime_secs"].as_u64().unwrap() > 0);
     let disks = snap["disks"].as_array().expect("no disk found");
     assert!(disks.iter().any(|d| d["total_bytes"].as_u64() > Some(0)));
     let nets = snap["networks"].as_array().expect("no interface found");
@@ -172,7 +176,7 @@ fn daemon_records_and_export_reads_with_and_without_daemon() {
     let (config, data) = (sandbox.path("config.toml"), sandbox.path("db"));
     std::fs::write(
         &config,
-        "retention_days = 1\n[intervals]\ncpu_secs = 1\nmemory_secs = 1\ngpu_secs = 0\n\
+        "retention_days = 1\n[intervals]\ncpu_secs = 1\nmemory_secs = 1\nswap_secs = 0\nuptime_secs = 1\ngpu_secs = 0\n\
          network_secs = 0\ntemp_secs = 0\ndisk_secs = 0\n",
     )
     .unwrap();
@@ -201,7 +205,10 @@ fn daemon_records_and_export_reads_with_and_without_daemon() {
             count(&direct, "mem_used_bytes"),
         );
         assert_eq!(log.contains("flushed"), cpu > 0, "{log}\n{direct}");
+        // Switched off with an interval of 0.
+        assert_eq!(count(&direct, "swap_total_bytes"), 0);
         if cpu >= 2 && mem >= 2 {
+            assert!(count(&direct, "uptime_secs") >= 2, "{direct}");
             break (cpu, mem);
         }
         assert!(Instant::now() < deadline, "too few points: {direct}");

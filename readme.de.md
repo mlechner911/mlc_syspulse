@@ -31,7 +31,7 @@ syspulse export --last 1h                 # Historie als JSON Lines
 | Kommando | Zweck |
 |---|---|
 | `syspulse detect` | Hardware erkennen (Disks, NICs, GPU), `config.toml` schreiben (`--force`, `--json`, `--output`) |
-| `syspulse now` | Zustandsloser Live-Snapshot (`--only cpu,mem,gpu,net,disk,temp`, `--disk <mount>`, `--net <iface>`, `--sample-ms 250`, `--pretty`) |
+| `syspulse now` | Zustandsloser Live-Snapshot (`--only cpu,mem,swap,gpu,net,disk,temp,uptime`, `--disk <mount>`, `--net <iface>`, `--sample-ms 250`, `--pretty`) |
 | `syspulse daemon` | Hintergrund-Dienst: misst nach Config-Intervallen in die tsink-DB (`--config`, `--data-dir`) |
 | `syspulse stop` | Laufenden Daemon beenden und warten, bis er seine Daten gespeichert hat |
 | `syspulse export` | Historie abrufen (`--since <unix_ts>`, `--last <1h\|24h\|7d>`, `--metric <name>`, `--bucket <5m>`, `--csv`, `--include-now`) |
@@ -45,6 +45,8 @@ für SSH-Scripting.
 |---|---|---|
 | `cpu_usage` | — | % |
 | `mem_used_bytes`, `mem_total_bytes` | — | Bytes |
+| `swap_used_bytes`, `swap_total_bytes` | — | Bytes; total 0 = kein Swap |
+| `uptime_secs` | — | Sekunden seit dem Start; ein Rückgang ist ein Neustart (Windows mit Schnellstart: Herunterfahren setzt den Wert nicht zurück) |
 | `gpu_usage` | `gpu="0"` | % |
 | `net_rx_bytes`, `net_tx_bytes` | `iface="eth0"` | Bytes seit letztem Tick |
 | `disk_used_bytes`, `disk_total_bytes` | `mount="/"` | Bytes |
@@ -60,12 +62,14 @@ Plattformen: siehe [Pfade](#pfade)):
 retention_days = 365
 memory_budget_mb = 512  # RAM-Budget der DB-Engine (0 = unbegrenzt), kein Plattenlimit
 
-[intervals]
+[intervals]             # 0 = Metrik nicht aufzeichnen
 cpu_secs = 60
 memory_secs = 60
+swap_secs = 60
 gpu_secs = 60
 network_secs = 60
 temp_secs = 60
+uptime_secs = 60
 disk_secs = 3600        # träge Metrik: stündlich statt minutlich
 
 [targets]
@@ -77,6 +81,8 @@ cpu_temp_sensor = "Package id 0"   # von `detect` erkannt (Intel/coretemp bzw. A
 [meta]                             # wird nur von `detect` geschrieben; der Daemon ignoriert es
 skipped_network_interfaces = ["enp1s0"]   # physische NICs ohne Link/IP/Default-Route
 ```
+
+Der Daemon zeichnet auf, was ein Intervall hat; `now` misst immer alles bzw. das, was `--only` nennt.
 
 Detection filtert automatisch Pseudo-Dateisysteme (`tmpfs`, `overlay`, …),
 Container-Mounts und virtuelle Interfaces (`lo`, `docker*`, `veth*`, `br-*`, …).

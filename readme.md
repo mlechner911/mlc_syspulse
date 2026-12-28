@@ -31,7 +31,7 @@ syspulse export --last 1h                 # history as JSON Lines
 | Command | Purpose |
 |---|---|
 | `syspulse detect` | Detect hardware (disks, NICs, GPU), write `config.toml` (`--force`, `--json`, `--output`, `--include-down`) |
-| `syspulse now` | Stateless live snapshot (`--only cpu,mem,gpu,net,disk,temp`, `--disk <mount>`, `--net <iface>`, `--sample-ms 250`, `--pretty`) |
+| `syspulse now` | Stateless live snapshot (`--only cpu,mem,swap,gpu,net,disk,temp,uptime`, `--disk <mount>`, `--net <iface>`, `--sample-ms 250`, `--pretty`) |
 | `syspulse daemon` | Background service: samples at configured intervals into the tsink DB (`--config`, `--data-dir`) |
 | `syspulse stop` | Stop the running daemon and wait until it has saved its data |
 | `syspulse export` | Fetch history (`--since <unix_ts>`, `--last <1h\|24h\|7d>`, `--metric <name>`, `--bucket <5m>`, `--csv`, `--include-now`) |
@@ -45,6 +45,8 @@ for SSH scripting.
 |---|---|---|
 | `cpu_usage` | — | % |
 | `mem_used_bytes`, `mem_total_bytes` | — | bytes |
+| `swap_used_bytes`, `swap_total_bytes` | — | bytes; total 0 = no swap |
+| `uptime_secs` | — | seconds since boot; a drop is a reboot (Windows with fast startup: a shutdown does not reset it) |
 | `gpu_usage` | `gpu="0"` | % |
 | `net_rx_bytes`, `net_tx_bytes` | `iface="eth0"` | bytes since last tick |
 | `disk_used_bytes`, `disk_total_bytes` | `mount="/"` | bytes |
@@ -60,12 +62,14 @@ platforms: see [Paths](#paths)):
 retention_days = 365
 memory_budget_mb = 512  # RAM budget of the DB engine (0 = unlimited), not a disk limit
 
-[intervals]
+[intervals]             # 0 = do not record this metric
 cpu_secs = 60
 memory_secs = 60
+swap_secs = 60
 gpu_secs = 60
 network_secs = 60
 temp_secs = 60
+uptime_secs = 60
 disk_secs = 3600        # sluggish metric: hourly instead of minutely
 
 [targets]
@@ -77,6 +81,8 @@ cpu_temp_sensor = "Package id 0"   # detected by `detect` (Intel/coretemp or AMD
 [meta]                             # written by `detect` only; ignored by the daemon
 skipped_network_interfaces = ["enp1s0"]   # physical NICs without link/IP/default route
 ```
+
+The daemon records what has an interval; `now` always measures everything, or what `--only` names.
 
 Detection automatically filters out pseudo filesystems (`tmpfs`, `overlay`, …),
 container mounts and virtual interfaces (`lo`, `docker*`, `veth*`, `br-*`, …).
