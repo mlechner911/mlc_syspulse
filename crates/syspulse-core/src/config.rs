@@ -51,8 +51,12 @@ pub struct Intervals {
     pub temp_secs: u64,
     #[serde(default = "d60")]
     pub uptime_secs: u64,
+    /// Used and total space.
     #[serde(default = "disk_default")]
     pub disk_secs: u64,
+    /// Bytes read and written.
+    #[serde(default = "d60")]
+    pub disk_io_secs: u64,
 }
 fn disk_default() -> u64 {
     3600
@@ -68,6 +72,7 @@ impl Default for Intervals {
             temp_secs: 60,
             uptime_secs: 60,
             disk_secs: 3600,
+            disk_io_secs: 60,
         }
     }
 }
@@ -154,6 +159,7 @@ mod tests {
         assert_eq!(cfg.intervals.swap_secs, 60);
         assert_eq!(cfg.intervals.uptime_secs, 60);
         assert_eq!(cfg.intervals.disk_secs, 3600);
+        assert_eq!(cfg.intervals.disk_io_secs, 60);
         assert!(cfg.targets.disks.is_empty());
         assert!(!cfg.targets.gpu);
         assert!(cfg.targets.cpu_temp_sensor.is_none());

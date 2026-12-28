@@ -29,7 +29,7 @@ enum Command {
     },
     /// Stateless live snapshot
     Now {
-        /// Only these metrics: cpu,mem,swap,gpu,net,disk,temp,uptime (comma-separated, repeatable)
+        /// Only these metrics: cpu,mem,swap,gpu,net,disk,diskio,temp,uptime (comma-separated, repeatable)
         #[arg(long, value_delimiter = ',')]
         only: Vec<String>,
         /// Only this mountpoint (repeatable)

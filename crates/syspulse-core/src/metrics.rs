@@ -1,7 +1,8 @@
+use crate::throughput::Reading;
 use serde::Serialize;
 use std::collections::HashSet;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use sysinfo::{Components, Disks, Networks, System};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use sysinfo::{Components, Disks, System};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -11,6 +12,7 @@ pub enum Kind {
     Gpu,
     Net,
     Disk,
+    DiskIo,
     Temp,
     Uptime,
 }
@@ -24,10 +26,11 @@ impl Kind {
             "gpu" => Ok(Self::Gpu),
             "net" | "network" => Ok(Self::Net),
             "disk" => Ok(Self::Disk),
+            "diskio" => Ok(Self::DiskIo),
             "temp" | "temperature" | "temps" => Ok(Self::Temp),
             "uptime" => Ok(Self::Uptime),
             other => Err(format!(
-                "unknown metric '{other}' (allowed: cpu,mem,swap,gpu,net,disk,temp,uptime)"
+                "unknown metric '{other}' (allowed: cpu,mem,swap,gpu,net,disk,diskio,temp,uptime)"
             )),
         }
     }
@@ -39,6 +42,7 @@ impl Kind {
             Self::Gpu,
             Self::Net,
             Self::Disk,
+            Self::DiskIo,
             Self::Temp,
             Self::Uptime,
         ]
@@ -52,6 +56,16 @@ pub struct DiskMetric {
     pub mount: String,
     pub used_bytes: u64,
     pub total_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DiskIoMetric {
+    pub mount: String,
+    /// Bytes/s over the measurement window (--sample-ms)
+    pub read_bps: Option<f64>,
+    pub written_bps: Option<f64>,
+    pub read_bytes_total: u64,
+    pub written_bytes_total: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -89,6 +103,8 @@ pub struct Snapshot {
     pub gpu_temp_c: Option<f32>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub disks: Vec<DiskMetric>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub disk_io: Vec<DiskIoMetric>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub networks: Vec<NetMetric>,
 }
@@ -264,6 +280,30 @@ fn linux_gpu_temperature() -> Option<f32> {
     None
 }
 
+/// Waits for the measurement window and returns the network and disk counters from
+/// its start. `sys` holds the CPU usage over the window.
+fn sample(
+    sys: &mut System,
+    kinds: &HashSet<Kind>,
+    sample_ms: u64,
+) -> (Option<Reading>, Option<Reading>) {
+    let cpu = kinds.contains(&Kind::Cpu);
+    let net = kinds.contains(&Kind::Net);
+    let disk_io = kinds.contains(&Kind::DiskIo);
+    if cpu {
+        sys.refresh_cpu_usage();
+    }
+    if sample_ms == 0 || !(cpu || net || disk_io) {
+        return (None, None);
+    }
+    let before = (net.then(Reading::network), disk_io.then(Reading::disk_io));
+    std::thread::sleep(Duration::from_millis(sample_ms));
+    if cpu {
+        sys.refresh_cpu_usage();
+    }
+    before
+}
+
 /// Gezielte Messung: nur angeforderte Subsysteme werden refresht.
 /// `mounts`/`ifaces`: None = alle (bzw. Config-Targets), sonst nur diese.
 pub fn collect(
@@ -273,33 +313,11 @@ pub fn collect(
     sample_ms: u64,
     cpu_temp_sensor: Option<&str>,
 ) -> Snapshot {
-    let need_sample = sample_ms > 0 && (kinds.contains(&Kind::Cpu) || kinds.contains(&Kind::Net));
-
     let mut sys = System::new();
-    if kinds.contains(&Kind::Cpu) {
-        sys.refresh_cpu_usage();
-    }
     if kinds.contains(&Kind::Mem) {
         sys.refresh_memory();
     }
-
-    let mut networks_before: Vec<(String, u64, u64)> = Vec::new();
-    if kinds.contains(&Kind::Net) {
-        let nets = Networks::new_with_refreshed_list();
-        networks_before = nets
-            .iter()
-            .map(|(n, d)| (n.clone(), d.total_received(), d.total_transmitted()))
-            .collect();
-    }
-
-    let t0 = Instant::now();
-    if need_sample {
-        std::thread::sleep(Duration::from_millis(sample_ms));
-        if kinds.contains(&Kind::Cpu) {
-            sys.refresh_cpu_usage();
-        }
-    }
-    let elapsed = t0.elapsed().as_secs_f64();
+    let (net_before, disk_io_before) = sample(&mut sys, kinds, sample_ms);
 
     let mut snap = Snapshot {
         timestamp: SystemTime::now()
@@ -337,14 +355,16 @@ pub fn collect(
         snap.disks = disk_metrics(mounts);
     }
     if kinds.contains(&Kind::Net) {
-        let window = need_sample.then_some(elapsed).filter(|secs| *secs > 0.0);
-        snap.networks = net_metrics(ifaces, &networks_before, window);
+        snap.networks = Reading::network().net_metrics(net_before.as_ref(), ifaces);
+    }
+    if kinds.contains(&Kind::DiskIo) {
+        snap.disk_io = Reading::disk_io().disk_io_metrics(disk_io_before.as_ref(), mounts);
     }
     snap
 }
 
 /// None = everything is wanted.
-fn wanted(filter: Option<&[String]>, name: &str) -> bool {
+pub(crate) fn wanted(filter: Option<&[String]>, name: &str) -> bool {
     filter.is_none_or(|names| names.iter().any(|n| n == name))
 }
 
@@ -362,38 +382,6 @@ fn disk_metrics(mounts: Option<&[String]>) -> Vec<DiskMetric> {
     metrics
 }
 
-/// `before`: counters (rx, tx) at the start of the measurement `window` in seconds;
-/// without a window there are no rates.
-fn net_metrics(
-    ifaces: Option<&[String]>,
-    before: &[(String, u64, u64)],
-    window: Option<f64>,
-) -> Vec<NetMetric> {
-    let mut metrics: Vec<NetMetric> = Networks::new_with_refreshed_list()
-        .iter()
-        .filter(|(name, _)| wanted(ifaces, name))
-        .map(|(name, d)| {
-            let (rx, tx) = (d.total_received(), d.total_transmitted());
-            let start = before.iter().find(|(n, _, _)| n == name);
-            let rates = window.zip(start).map(|(secs, (_, rx0, tx0))| {
-                (
-                    rx.saturating_sub(*rx0) as f64 / secs,
-                    tx.saturating_sub(*tx0) as f64 / secs,
-                )
-            });
-            NetMetric {
-                iface: name.clone(),
-                rx_bps: rates.map(|r| r.0),
-                tx_bps: rates.map(|r| r.1),
-                rx_bytes_total: rx,
-                tx_bytes_total: tx,
-            }
-        })
-        .collect();
-    metrics.sort_by(|a, b| a.iface.cmp(&b.iface));
-    metrics
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -405,6 +393,7 @@ mod tests {
         assert_eq!(Kind::parse("gpu").unwrap(), Kind::Gpu);
         assert_eq!(Kind::parse("net").unwrap(), Kind::Net);
         assert_eq!(Kind::parse("disk").unwrap(), Kind::Disk);
+        assert_eq!(Kind::parse("diskio").unwrap(), Kind::DiskIo);
         assert_eq!(Kind::parse("temp").unwrap(), Kind::Temp);
         assert_eq!(Kind::parse("temperature").unwrap(), Kind::Temp);
         assert_eq!(Kind::parse("swap").unwrap(), Kind::Swap);

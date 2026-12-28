@@ -74,7 +74,8 @@ with `syspulse daemon --config … --data-dir …` and `syspulse export --data-d
 
 Key `config.toml` knobs: `retention_days` (default 365) and per-metric
 intervals under `[intervals]` (`cpu_secs`, `memory_secs`, `swap_secs`,
-`gpu_secs`, `network_secs`, `temp_secs`, `uptime_secs`, `disk_secs`; 0 = do not record). Edit freely — the daemon and
+`gpu_secs`, `network_secs`, `temp_secs`, `uptime_secs`, `disk_secs`,
+`disk_io_secs`; 0 = do not record). Edit freely — the daemon and
 `now` pick targets up from `[targets]`; explicitly passed `--disk`/`--net`
 filters always win.
 

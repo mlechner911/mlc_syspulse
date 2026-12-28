@@ -61,9 +61,54 @@ impl Storage {
     }
 }
 
+type Totals = HashMap<String, (u64, u64)>;
+
+/// Counters of the last tick, by interface and by mount.
+#[derive(Default)]
+pub struct LastTotals {
+    net: Totals,
+    disk_io: Totals,
+}
+
+/// Bytes since the last tick, as (first, second) counter of `name`. The first tick
+/// yields nothing: there is no delta yet, the counters are just remembered.
+fn delta(last: &mut Totals, name: &str, totals: (u64, u64)) -> Option<(u64, u64)> {
+    let before = last.insert(name.to_string(), totals)?;
+    Some((
+        totals.0.saturating_sub(before.0),
+        totals.1.saturating_sub(before.1),
+    ))
+}
+
+fn throughput_rows(snap: &Snapshot, last: &mut LastTotals) -> Vec<Row> {
+    let ts = snap.timestamp as i64;
+    let mut rows = Vec::new();
+    let mut push = |metrics: [&str; 2], label: Label, deltas: (u64, u64)| {
+        for (metric, value) in metrics.into_iter().zip([deltas.0, deltas.1]) {
+            let point = DataPoint::new(ts, value);
+            rows.push(Row::with_labels(metric, vec![label.clone()], point));
+        }
+    };
+    for n in &snap.networks {
+        let totals = (n.rx_bytes_total, n.tx_bytes_total);
+        if let Some(deltas) = delta(&mut last.net, &n.iface, totals) {
+            let label = Label::new("iface", n.iface.clone());
+            push(["net_rx_bytes", "net_tx_bytes"], label, deltas);
+        }
+    }
+    for d in &snap.disk_io {
+        let totals = (d.read_bytes_total, d.written_bytes_total);
+        if let Some(deltas) = delta(&mut last.disk_io, &d.mount, totals) {
+            let label = Label::new("mount", d.mount.clone());
+            push(["disk_read_bytes", "disk_written_bytes"], label, deltas);
+        }
+    }
+    rows
+}
+
 /// Snapshot → tsink rows per the data model.
-/// `prev_net`: iface → (rx_total, tx_total) vom letzten Tick; gespeichert wird das Delta.
-pub fn snapshot_to_rows(snap: &Snapshot, prev_net: &mut HashMap<String, (u64, u64)>) -> Vec<Row> {
+/// Net and disk throughput are stored as the delta to `last`.
+pub fn snapshot_to_rows(snap: &Snapshot, last: &mut LastTotals) -> Vec<Row> {
     let ts = snap.timestamp as i64;
     let mut rows = Vec::new();
     if let Some(v) = snap.cpu_usage {
@@ -101,24 +146,7 @@ pub fn snapshot_to_rows(snap: &Snapshot, prev_net: &mut HashMap<String, (u64, u6
             DataPoint::new(ts, v as f64),
         ));
     }
-    for n in &snap.networks {
-        // First tick per iface: no delta possible → just remember the counter.
-        let Some((rx0, tx0)) =
-            prev_net.insert(n.iface.clone(), (n.rx_bytes_total, n.tx_bytes_total))
-        else {
-            continue;
-        };
-        rows.push(Row::with_labels(
-            "net_rx_bytes",
-            vec![Label::new("iface", n.iface.clone())],
-            DataPoint::new(ts, n.rx_bytes_total.saturating_sub(rx0)),
-        ));
-        rows.push(Row::with_labels(
-            "net_tx_bytes",
-            vec![Label::new("iface", n.iface.clone())],
-            DataPoint::new(ts, n.tx_bytes_total.saturating_sub(tx0)),
-        ));
-    }
+    rows.extend(throughput_rows(snap, last));
     for d in &snap.disks {
         let labels = vec![Label::new("mount", d.mount.clone())];
         rows.push(Row::with_labels(
@@ -138,8 +166,7 @@ pub fn snapshot_to_rows(snap: &Snapshot, prev_net: &mut HashMap<String, (u64, u6
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::metrics::{DiskMetric, NetMetric};
-    use std::collections::HashMap;
+    use crate::metrics::{DiskIoMetric, DiskMetric, NetMetric};
 
     fn sample(rx: u64, tx: u64) -> Snapshot {
         Snapshot {
@@ -158,6 +185,13 @@ mod tests {
                 used_bytes: 512,
                 total_bytes: 1024,
             }],
+            disk_io: vec![DiskIoMetric {
+                mount: "/".into(),
+                read_bps: None,
+                written_bps: None,
+                read_bytes_total: rx * 2,
+                written_bytes_total: tx * 2,
+            }],
             networks: vec![NetMetric {
                 iface: "eno1".into(),
                 rx_bps: None,
@@ -170,7 +204,7 @@ mod tests {
 
     #[test]
     fn snapshot_maps_to_rows_with_labels() {
-        let mut prev = HashMap::new();
+        let mut prev = LastTotals::default();
         let rows = snapshot_to_rows(&sample(1000, 2000), &mut prev);
         let find = |m: &str| rows.iter().find(|r| r.metric() == m);
         assert!(find("cpu_usage").is_some());
@@ -188,14 +222,15 @@ mod tests {
             find("disk_used_bytes").unwrap().labels(),
             &[Label::new("mount", "/")]
         );
-        // First tick: no net delta possible
+        // First tick: no delta possible
         assert!(find("net_rx_bytes").is_none());
         assert!(find("net_tx_bytes").is_none());
+        assert!(find("disk_read_bytes").is_none());
     }
 
     #[test]
-    fn net_delta_from_second_tick_on() {
-        let mut prev = HashMap::new();
+    fn deltas_from_second_tick_on() {
+        let mut prev = LastTotals::default();
         let _ = snapshot_to_rows(&sample(1000, 2000), &mut prev);
         let rows = snapshot_to_rows(&sample(1500, 2600), &mut prev);
         let rx = rows.iter().find(|r| r.metric() == "net_rx_bytes").unwrap();
@@ -203,5 +238,9 @@ mod tests {
         assert_eq!(rx.labels(), &[Label::new("iface", "eno1")]);
         assert_eq!(rx.data_point().value_as_f64(), Some(500.0));
         assert_eq!(tx.data_point().value_as_f64(), Some(600.0));
+        let written = rows.iter().find(|r| r.metric() == "disk_written_bytes");
+        let written = written.unwrap();
+        assert_eq!(written.labels(), &[Label::new("mount", "/")]);
+        assert_eq!(written.data_point().value_as_f64(), Some(1200.0));
     }
 }

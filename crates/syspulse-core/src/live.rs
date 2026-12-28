@@ -1,6 +1,6 @@
 //! Fresh live snapshot (like `syspulse now`) as points, for `export --include-now`.
 
-use crate::config::Config;
+use crate::config::{Config, Intervals};
 use crate::ipc::Point;
 use crate::metrics::{collect, Kind, Snapshot};
 use std::collections::HashSet;
@@ -27,7 +27,7 @@ pub fn points(metrics: &[String]) -> Vec<Point> {
         SAMPLE_MS,
         targets.cpu_temp_sensor.as_deref(),
     );
-    let mut points = snapshot_to_points(&snap, cfg.intervals.network_secs as f64);
+    let mut points = snapshot_to_points(&snap, &cfg.intervals);
     points.retain(|p| metrics.contains(&p.metric));
     points
 }
@@ -40,6 +40,7 @@ fn kind_of(metric: &str) -> Option<Kind> {
         "gpu_usage" => Some(Kind::Gpu),
         "net_rx_bytes" | "net_tx_bytes" => Some(Kind::Net),
         "disk_used_bytes" | "disk_total_bytes" => Some(Kind::Disk),
+        "disk_read_bytes" | "disk_written_bytes" => Some(Kind::DiskIo),
         "temp_cpu_c" | "temp_gpu_c" => Some(Kind::Temp),
         "uptime_secs" => Some(Kind::Uptime),
         _ => None,
@@ -54,9 +55,9 @@ fn or_detect(configured: Vec<String>, detect: fn() -> Vec<String>) -> Vec<String
     }
 }
 
-/// Net deltas are estimated as measured rate × `net_interval`, because a single
-/// snapshot does not know what came in since the last tick.
-fn snapshot_to_points(snap: &Snapshot, net_interval: f64) -> Vec<Point> {
+/// Net and disk deltas are estimated as measured rate × recording interval, because
+/// a single snapshot does not know what came in since the last tick.
+fn snapshot_to_points(snap: &Snapshot, intervals: &Intervals) -> Vec<Point> {
     let timestamp = snap.timestamp as i64;
     let point = |metric, label, value| labeled_point(timestamp, metric, label, value);
     let int = |value: Option<u64>| value.map(|v| v as f64);
@@ -75,8 +76,16 @@ fn snapshot_to_points(snap: &Snapshot, net_interval: f64) -> Vec<Point> {
     let networks = snap.networks.iter().flat_map(|n| {
         let iface = Some(("iface", n.iface.as_str()));
         [
-            point("net_rx_bytes", iface, n.rx_bps.map(|v| v * net_interval)),
-            point("net_tx_bytes", iface, n.tx_bps.map(|v| v * net_interval)),
+            point(
+                "net_rx_bytes",
+                iface,
+                per_tick(n.rx_bps, intervals.network_secs),
+            ),
+            point(
+                "net_tx_bytes",
+                iface,
+                per_tick(n.tx_bps, intervals.network_secs),
+            ),
         ]
     });
     let disks = snap.disks.iter().flat_map(|d| {
@@ -86,12 +95,28 @@ fn snapshot_to_points(snap: &Snapshot, net_interval: f64) -> Vec<Point> {
             point("disk_total_bytes", mount, Some(d.total_bytes as f64)),
         ]
     });
+    let disk_io = snap.disk_io.iter().flat_map(|d| {
+        let mount = Some(("mount", d.mount.as_str()));
+        let (read, written) = (d.read_bps, d.written_bps);
+        let secs = intervals.disk_io_secs;
+        [
+            point("disk_read_bytes", mount, per_tick(read, secs)),
+            point("disk_written_bytes", mount, per_tick(written, secs)),
+        ]
+    });
     single
         .into_iter()
         .chain(networks)
         .chain(disks)
+        .chain(disk_io)
         .flatten()
         .collect()
+}
+
+/// Not recorded (interval 0) = no value; a 0 would look like an idle device.
+fn per_tick(rate: Option<f64>, interval_secs: u64) -> Option<f64> {
+    rate.filter(|_| interval_secs > 0)
+        .map(|v| v * interval_secs as f64)
 }
 
 fn labeled_point(
@@ -113,7 +138,7 @@ fn labeled_point(
 mod tests {
     use super::*;
     use crate::export::ALL_METRICS;
-    use crate::metrics::{DiskMetric, NetMetric};
+    use crate::metrics::{DiskIoMetric, DiskMetric, NetMetric};
     use std::collections::BTreeMap;
 
     #[test]
@@ -134,6 +159,13 @@ mod tests {
                 used_bytes: 512,
                 total_bytes: 1024,
             }],
+            disk_io: vec![DiskIoMetric {
+                mount: "/".into(),
+                read_bps: Some(3.0),
+                written_bps: Some(4.0),
+                read_bytes_total: 5,
+                written_bytes_total: 6,
+            }],
             networks: vec![NetMetric {
                 iface: "eno1".into(),
                 rx_bps: Some(10.0),
@@ -142,7 +174,11 @@ mod tests {
                 tx_bytes_total: 2,
             }],
         };
-        let points = snapshot_to_points(&snap, 60.0);
+        let mut intervals = Intervals {
+            disk_io_secs: 10,
+            ..Intervals::default()
+        };
+        let points = snapshot_to_points(&snap, &intervals);
         assert_eq!(points.len(), ALL_METRICS.len());
         for metric in ALL_METRICS {
             assert!(kind_of(metric).is_some(), "{metric}");
@@ -150,7 +186,13 @@ mod tests {
         }
         let rx = points.iter().find(|p| p.metric == "net_rx_bytes").unwrap();
         assert_eq!(rx.value, 600.0);
+        let written = points.iter().find(|p| p.metric == "disk_written_bytes");
+        assert_eq!(written.unwrap().value, 40.0);
         assert_eq!(rx.labels, BTreeMap::from([("iface".into(), "eno1".into())]));
+
+        intervals.disk_io_secs = 0;
+        let points = snapshot_to_points(&snap, &intervals);
+        assert!(!points.iter().any(|p| p.metric == "disk_read_bytes"));
     }
 
     #[test]

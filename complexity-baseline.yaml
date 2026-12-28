@@ -30,8 +30,8 @@ findings:
     - key: crates/syspulse-core/src/metrics.rs:collect
       rule: complexity
       verdict: accepted
-      cyclomatic: 18
-      cognitive: 27
+      cyclomatic: 13
+      cognitive: 17
     - key: crates/syspulse-core/src/metrics.rs:linux_gpu_temperature
       rule: complexity
       verdict: accepted

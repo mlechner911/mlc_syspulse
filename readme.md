@@ -54,7 +54,7 @@ syspulse export --last 1h                 # history as JSON Lines
 | Command | Purpose |
 |---|---|
 | `syspulse detect` | Detect hardware (disks, NICs, GPU), write `config.toml` (`--force`, `--json`, `--output`, `--include-down`) |
-| `syspulse now` | Stateless live snapshot (`--only cpu,mem,swap,gpu,net,disk,temp,uptime`, `--disk <mount>`, `--net <iface>`, `--sample-ms 250`, `--pretty`) |
+| `syspulse now` | Stateless live snapshot (`--only cpu,mem,swap,gpu,net,disk,diskio,temp,uptime`, `--disk <mount>`, `--net <iface>`, `--sample-ms 250`, `--pretty`) |
 | `syspulse daemon` | Background service: samples at configured intervals into the tsink DB (`--config`, `--data-dir`) |
 | `syspulse stop` | Stop the running daemon and wait until it has saved its data |
 | `syspulse export` | Fetch history (`--since <unix_ts>`, `--last <1h\|24h\|7d>`, `--metric <name>`, `--bucket <5m>`, `--csv`, `--include-now`) |
@@ -73,8 +73,19 @@ for SSH scripting.
 | `gpu_usage` | `gpu="0"` | % |
 | `net_rx_bytes`, `net_tx_bytes` | `iface="eth0"` | bytes since last tick |
 | `disk_used_bytes`, `disk_total_bytes` | `mount="/"` | bytes |
+| `disk_read_bytes`, `disk_written_bytes` | `mount="/"` | bytes since last tick ([what is counted](#disk-throughput)) |
 | `temp_cpu_c` | — | CPU package, °C |
 | `temp_gpu_c` | `gpu="0"` | GPU core, °C |
+
+#### Disk throughput
+
+The system counts per device, so the value of a mount covers different things:
+
+- **Linux:** the partition or logical volume.
+- **Windows:** the volume.
+- **macOS:** the whole physical disk; all volumes on it show the same values, so do not add them up.
+
+Mounts without such counters (network drives, ZFS) have no value rather than 0.
 
 ## Configuration
 
@@ -93,7 +104,8 @@ gpu_secs = 60
 network_secs = 60
 temp_secs = 60
 uptime_secs = 60
-disk_secs = 3600        # sluggish metric: hourly instead of minutely
+disk_secs = 3600        # used/total space, a sluggish metric: hourly instead of minutely
+disk_io_secs = 60       # bytes read and written
 
 [targets]
 disks = ["/", "/mnt/data"]

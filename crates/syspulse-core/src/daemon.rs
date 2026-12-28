@@ -1,7 +1,7 @@
 use crate::config::Config;
 use crate::metrics::{collect, Kind};
-use crate::storage::{snapshot_to_rows, Storage};
-use std::collections::{HashMap, HashSet};
+use crate::storage::{snapshot_to_rows, LastTotals, Storage};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -77,6 +77,7 @@ pub fn run(
         (Kind::Temp, cfg.intervals.temp_secs),
         (Kind::Uptime, cfg.intervals.uptime_secs),
         (Kind::Disk, cfg.intervals.disk_secs),
+        (Kind::DiskIo, cfg.intervals.disk_io_secs),
     ]
     .into_iter()
     .filter(|(k, s)| *s > 0 && (*k != Kind::Gpu || cfg.targets.gpu))
@@ -102,7 +103,7 @@ pub fn run(
     };
 
     let mut buffer: Vec<Row> = Vec::new();
-    let mut prev_net: HashMap<String, (u64, u64)> = HashMap::new();
+    let mut last_totals = LastTotals::default();
     let mut last_flush = Instant::now();
 
     let flush =
@@ -134,7 +135,7 @@ pub fn run(
                 SAMPLE_MS,
                 cfg.targets.cpu_temp_sensor.as_deref(),
             );
-            buffer.extend(snapshot_to_rows(&snap, &mut prev_net));
+            buffer.extend(snapshot_to_rows(&snap, &mut last_totals));
             // Advance drift-free; skip missed ticks instead of catching up.
             let after = Instant::now();
             for s in schedules.iter_mut().filter(|s| due.contains(&s.kind)) {

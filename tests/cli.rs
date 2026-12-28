@@ -133,7 +133,7 @@ fn version_matches_version_file() {
 
 #[test]
 fn now_reports_this_machine() {
-    let out = Sandbox::new("now").run(&["now", "--only", "cpu,mem,swap,disk,net,uptime"]);
+    let out = Sandbox::new("now").run(&["now", "--only", "cpu,mem,swap,disk,diskio,net,uptime"]);
     let snap: Value = serde_json::from_str(&stdout_ok(&out)).unwrap();
     assert!((0.0..=100.0).contains(&snap["cpu_usage"].as_f64().unwrap()));
     let used = snap["mem_used_bytes"].as_u64().unwrap();
@@ -144,6 +144,11 @@ fn now_reports_this_machine() {
     assert!(snap["uptime_secs"].as_u64().unwrap() > 0);
     let disks = snap["disks"].as_array().expect("no disk found");
     assert!(disks.iter().any(|d| d["total_bytes"].as_u64() > Some(0)));
+    // A container may have no mount with counters.
+    for d in snap["disk_io"].as_array().into_iter().flatten() {
+        assert!(d["read_bps"].as_f64() >= Some(0.0), "{d}");
+        assert!(d["written_bytes_total"].is_u64(), "{d}");
+    }
     let nets = snap["networks"].as_array().expect("no interface found");
     assert!(nets.iter().all(|n| n["iface"].is_string()));
 }
@@ -177,7 +182,7 @@ fn daemon_records_and_export_reads_with_and_without_daemon() {
     std::fs::write(
         &config,
         "retention_days = 1\n[intervals]\ncpu_secs = 1\nmemory_secs = 1\nswap_secs = 0\nuptime_secs = 1\ngpu_secs = 0\n\
-         network_secs = 0\ntemp_secs = 0\ndisk_secs = 0\n",
+         network_secs = 0\ntemp_secs = 0\ndisk_secs = 0\ndisk_io_secs = 1\n",
     )
     .unwrap();
     let export = |extra: &[&str]| {
@@ -191,6 +196,9 @@ fn daemon_records_and_export_reads_with_and_without_daemon() {
             .filter(|p| p["metric"] == metric)
             .count()
     };
+
+    let args = ["now", "--only", "diskio", "--sample-ms", "0"];
+    let has_disk_io = stdout_ok(&sandbox.run(&args)).contains("read_bytes_total");
 
     // Without a daemon: direct database access. The first measurement can take a
     // while (a sleeping hard disk has to spin up), so record until there is data.
@@ -209,6 +217,11 @@ fn daemon_records_and_export_reads_with_and_without_daemon() {
         assert_eq!(count(&direct, "swap_total_bytes"), 0);
         if cpu >= 2 && mem >= 2 {
             assert!(count(&direct, "uptime_secs") >= 2, "{direct}");
+            assert_eq!(
+                count(&direct, "disk_read_bytes") > 0,
+                has_disk_io,
+                "{direct}"
+            );
             break (cpu, mem);
         }
         assert!(Instant::now() < deadline, "too few points: {direct}");

@@ -17,8 +17,10 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 /// In output order (alphabetical).
 pub const ALL_METRICS: &[&str] = &[
     "cpu_usage",
+    "disk_read_bytes",
     "disk_total_bytes",
     "disk_used_bytes",
+    "disk_written_bytes",
     "gpu_usage",
     "mem_total_bytes",
     "mem_used_bytes",

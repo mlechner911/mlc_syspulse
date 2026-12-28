@@ -54,7 +54,7 @@ syspulse export --last 1h                 # Historie als JSON Lines
 | Kommando | Zweck |
 |---|---|
 | `syspulse detect` | Hardware erkennen (Disks, NICs, GPU), `config.toml` schreiben (`--force`, `--json`, `--output`) |
-| `syspulse now` | Zustandsloser Live-Snapshot (`--only cpu,mem,swap,gpu,net,disk,temp,uptime`, `--disk <mount>`, `--net <iface>`, `--sample-ms 250`, `--pretty`) |
+| `syspulse now` | Zustandsloser Live-Snapshot (`--only cpu,mem,swap,gpu,net,disk,diskio,temp,uptime`, `--disk <mount>`, `--net <iface>`, `--sample-ms 250`, `--pretty`) |
 | `syspulse daemon` | Hintergrund-Dienst: misst nach Config-Intervallen in die tsink-DB (`--config`, `--data-dir`) |
 | `syspulse stop` | Laufenden Daemon beenden und warten, bis er seine Daten gespeichert hat |
 | `syspulse export` | Historie abrufen (`--since <unix_ts>`, `--last <1h\|24h\|7d>`, `--metric <name>`, `--bucket <5m>`, `--csv`, `--include-now`) |
@@ -73,8 +73,19 @@ für SSH-Scripting.
 | `gpu_usage` | `gpu="0"` | % |
 | `net_rx_bytes`, `net_tx_bytes` | `iface="eth0"` | Bytes seit letztem Tick |
 | `disk_used_bytes`, `disk_total_bytes` | `mount="/"` | Bytes |
+| `disk_read_bytes`, `disk_written_bytes` | `mount="/"` | Bytes seit letztem Tick ([was gezählt wird](#platten-durchsatz)) |
 | `temp_cpu_c` | — | CPU-Package, °C |
 | `temp_gpu_c` | `gpu="0"` | GPU-Core, °C |
+
+#### Platten-Durchsatz
+
+Das System zählt je Gerät, deshalb steht der Wert eines Mounts für Verschiedenes:
+
+- **Linux:** die Partition oder das logische Volume.
+- **Windows:** das Volume.
+- **macOS:** die ganze physische Platte; alle Volumes darauf zeigen dieselben Werte, also nicht addieren.
+
+Mounts ohne solche Zähler (Netzlaufwerke, ZFS) haben keinen Wert statt 0.
 
 ## Konfiguration
 
@@ -93,7 +104,8 @@ gpu_secs = 60
 network_secs = 60
 temp_secs = 60
 uptime_secs = 60
-disk_secs = 3600        # träge Metrik: stündlich statt minutlich
+disk_secs = 3600        # belegter/gesamter Platz, träge Metrik: stündlich statt minutlich
+disk_io_secs = 60       # gelesene und geschriebene Bytes
 
 [targets]
 disks = ["/", "/mnt/data"]

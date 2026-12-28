@@ -32,6 +32,16 @@ fn fmt_uptime(secs: u64) -> String {
     format!("{days}d {hours:02}h {minutes:02}m")
 }
 
+/// Rates if they were measured, otherwise the totals since boot.
+fn fmt_flow(names: (&str, &str), rates: Option<(f64, f64)>, totals: (u64, u64)) -> String {
+    let ((a, b), unit) = match rates {
+        Some((a, b)) => ((a as u64, b as u64), "/s"),
+        None => (totals, ""),
+    };
+    let (a, b) = (fmt_bytes(a), fmt_bytes(b));
+    format!("{} {a}{unit} {} {b}{unit}", names.0, names.1)
+}
+
 pub fn render_pretty(s: &Snapshot) -> String {
     let mut out = format!("ts={}", s.timestamp);
     if let Some(u) = s.uptime_secs {
@@ -56,24 +66,18 @@ pub fn render_pretty(s: &Snapshot) -> String {
         out.push_str(&format!("\nTEMP GPU0 {t:.1}°C"));
     }
     for n in &s.networks {
-        match (n.rx_bps, n.tx_bps) {
-            (Some(rx), Some(tx)) => out.push_str(&format!(
-                "\nNET  {} rx {}/s tx {}/s",
-                n.iface,
-                fmt_bytes(rx as u64),
-                fmt_bytes(tx as u64)
-            )),
-            _ => out.push_str(&format!(
-                "\nNET  {} rx {} tx {}",
-                n.iface,
-                fmt_bytes(n.rx_bytes_total),
-                fmt_bytes(n.tx_bytes_total)
-            )),
-        }
+        let totals = (n.rx_bytes_total, n.tx_bytes_total);
+        let flow = fmt_flow(("rx", "tx"), n.rx_bps.zip(n.tx_bps), totals);
+        out.push_str(&format!("\nNET  {} {flow}", n.iface));
     }
     for d in &s.disks {
         let usage = fmt_usage(d.used_bytes, d.total_bytes);
         out.push_str(&format!("\nDISK {} {usage}", d.mount));
+    }
+    for d in &s.disk_io {
+        let totals = (d.read_bytes_total, d.written_bytes_total);
+        let flow = fmt_flow(("read", "write"), d.read_bps.zip(d.written_bps), totals);
+        out.push_str(&format!("\nIO   {} {flow}", d.mount));
     }
     out
 }
@@ -81,7 +85,7 @@ pub fn render_pretty(s: &Snapshot) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::metrics::{DiskMetric, NetMetric};
+    use crate::metrics::{DiskIoMetric, DiskMetric, NetMetric};
 
     #[test]
     fn fmt_bytes_units() {
@@ -111,6 +115,13 @@ mod tests {
                 used_bytes: 512,
                 total_bytes: 1024,
             }],
+            disk_io: vec![DiskIoMetric {
+                mount: "/".into(),
+                read_bps: None,
+                written_bps: None,
+                read_bytes_total: 1024,
+                written_bytes_total: 2048,
+            }],
             networks: vec![NetMetric {
                 iface: "eno1".into(),
                 rx_bps: Some(2048.0),
@@ -127,6 +138,7 @@ mod tests {
         assert!(text.contains("TEMP CPU 61.5°C"));
         assert!(text.contains("TEMP GPU0 47.0°C"));
         assert!(text.contains("NET  eno1 rx 2.0 KiB/s tx 1.0 KiB/s"));
+        assert!(text.contains("IO   / read 1.0 KiB write 2.0 KiB"));
         assert!(text.contains("DISK / 512 B / 1.0 KiB (50.0%)"));
     }
 }

@@ -12,3 +12,4 @@ pub mod metrics;
 pub mod pretty;
 pub mod storage;
 mod swap;
+mod throughput;
