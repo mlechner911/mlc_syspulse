@@ -66,6 +66,12 @@ tasks:
     cmds:
       - scripts/test-arm.sh armv7
 
+  test:service:
+    desc: "Installer and service on Linux in containers with systemd: logout, reboot"
+    cmds:
+      - scripts/test-service.sh debian:13
+      - scripts/test-service.sh ubuntu:24.04
+
   test:all:
     desc: "Tests on Linux (x86-64, ARM), macOS and Windows at the same time"
     deps: [test, 'test:mac', 'test:win', 'test:arm64', 'test:armv7']

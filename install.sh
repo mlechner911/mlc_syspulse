@@ -80,7 +80,10 @@ main() {
         base="$REPO_URL/releases/latest/download"
     fi
 
-    tmp="$(mktemp -d)"
+    # Unpack where the binary will live: programs in /tmp may be forbidden (noexec).
+    dir="${SYSPULSE_INSTALL_DIR:-$HOME/.local/bin}"
+    mkdir -p "$dir"
+    tmp="$(mktemp -d "$dir/.syspulse-install.XXXXXX")"
     trap 'rm -rf "${tmp:?}"' EXIT
     echo "downloading $name …"
     download "$base/$name.tar.gz" "$tmp/$name.tar.gz"
@@ -100,8 +103,6 @@ main() {
         return
     fi
 
-    dir="${SYSPULSE_INSTALL_DIR:-$HOME/.local/bin}"
-    mkdir -p "$dir"
     updated=0
     [ ! -e "$dir/syspulse" ] || updated=1
     # Rename instead of overwriting: a running daemon keeps its old file.
