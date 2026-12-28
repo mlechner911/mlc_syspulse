@@ -52,11 +52,12 @@ für SSH-Scripting.
 
 ## Konfiguration
 
-`syspulse detect` erzeugt `~/.config/syspulse/config.toml`:
+`syspulse detect` erzeugt `config.toml` (Linux: `~/.config/syspulse/`, andere
+Plattformen: siehe [Pfade](#pfade)):
 
 ```toml
 retention_days = 365
-max_storage_mb = 512    # hartes DB-Budget (0 = unbegrenzt); Retention räumt nach Alter auf
+memory_budget_mb = 512  # RAM-Budget der DB-Engine (0 = unbegrenzt), kein Plattenlimit
 
 [intervals]
 cpu_secs = 60
@@ -86,9 +87,10 @@ aufgenommen.
 ## Speicher & Daemon
 
 - **Engine:** tsink mit Gorilla-Kompression, Timestamps in Sekunden,
-  Retention aus der Config (Standard 365 Tage) plus hartem
-  Speicherbudget (`max_storage_mb`, Standard 512 MB) — grob 3–5 MB pro
-  Jahr bei 1-Minuten-Takt. Exporte streamen Punkt für Punkt (RAM
+  Retention aus der Config (Standard 365 Tage) — grob 3–5 MB pro Jahr
+  bei 1-Minuten-Takt. Die Größe auf der Platte begrenzt nur die Retention;
+  `memory_budget_mb` (Standard 512 MB, früher `max_storage_mb`) begrenzt
+  den Arbeitsspeicher der Engine beim Schreiben. Exporte streamen Punkt für Punkt (RAM
   bleibt unabhängig von der Range-Größe flach; Bucket-Aggregation
   hält nur Summen pro Bucket) und sind auf 1 Mio. Punkte begrenzt;
   für größere Ranges `--since`/`--last`/`--bucket` nutzen.
@@ -102,13 +104,13 @@ aufgenommen.
 - **Grenze:** Punkte im 10-Minuten-Puffer sind per IPC erst nach dem
   nächsten Flush sichtbar.
 
-### Pfade (XDG)
+### Pfade
 
-| Was | Pfad |
-|---|---|
-| Config | `~/.config/syspulse/config.toml` |
-| Datenbank | `~/.local/share/syspulse/data/` |
-| IPC-Socket | `$XDG_RUNTIME_DIR/syspulse.sock` |
+| Was | Linux (XDG) | macOS | Windows |
+|---|---|---|---|
+| Config | `~/.config/syspulse/config.toml` | `~/Library/Application Support/syspulse/config.toml` | `%APPDATA%\syspulse\config\config.toml` |
+| Datenbank | `~/.local/share/syspulse/data/` | `~/Library/Application Support/syspulse/data/` | `%APPDATA%\syspulse\data\data\` |
+| IPC | `$XDG_RUNTIME_DIR/syspulse.sock` | `~/Library/Application Support/syspulse/syspulse.sock` | `\\.\pipe\syspulse` |
 
 ## Daten per SSH lesen
 

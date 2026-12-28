@@ -22,7 +22,8 @@ BIN_SRC="${SYSPULSE_BINARY:-$REPO_ROOT/target/release/syspulse}"
 PLIST_DIR="$HOME/Library/LaunchAgents"
 PLIST_DST="$PLIST_DIR/$LABEL.plist"
 LOG_DIR="$HOME/Library/Logs"
-CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/syspulse/config.toml"
+# Same location as the binary uses (directories crate; ignores XDG on macOS)
+CONFIG_FILE="$HOME/Library/Application Support/syspulse/config.toml"
 DOMAIN="gui/$(id -u)"
 
 run() {

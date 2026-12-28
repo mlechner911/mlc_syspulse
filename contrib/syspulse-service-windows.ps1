@@ -32,7 +32,7 @@ $TaskName  = "syspulse"
 $BinDir    = Join-Path $HOME ".local\bin"
 $BinDst    = Join-Path $BinDir "syspulse.exe"
 $BinSrc    = Join-Path $RepoRoot "target\release\syspulse.exe"
-$ConfigFile = Join-Path $env:APPDATA "syspulse\config.toml"
+$ConfigFile = Join-Path $env:APPDATA "syspulse\config\config.toml"
 
 function Invoke-Step {
     param(
