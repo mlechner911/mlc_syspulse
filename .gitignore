@@ -23,3 +23,9 @@ Thumbs.db
 # Misc local files
 .env
 *.tmp
+
+# private Klone (dochub-cli mlcai attach) — nicht Teil dieses Repos
+/.mlcai/
+
+# Local MCP client configuration
+.mcp.json
