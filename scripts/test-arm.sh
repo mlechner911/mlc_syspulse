@@ -35,8 +35,9 @@ mkdir -p "$stage$(dirname "$bin")" "$stage/tests"
 cp "$bin" "$stage$bin.real"
 printf '#!/bin/sh\nexec %s%s.real "$@"\n' "$run" "$bin" >"$stage$bin"
 chmod +x "$stage$bin"
+# By profile, not by path: where Cargo puts the test programs depends on its version.
 cargo zigbuild --tests --workspace --locked --target "$target" --message-format json 2>/dev/null |
-    sed -n 's/.*"executable":"\([^"]*\/deps\/[^"]*\)".*/\1/p' | sort -u |
+    sed -n '/"profile":{[^}]*"test":true}/s/.*"executable":"\([^"]*\)".*/\1/p' | sort -u |
     while IFS= read -r test; do cp "$test" "$stage/tests/"; done
 [ -n "$(ls "$stage/tests")" ] || { echo "error: no test programs built" >&2; exit 1; }
 
