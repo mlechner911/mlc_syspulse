@@ -31,7 +31,9 @@ $RepoRoot  = Split-Path -Parent $PSScriptRoot
 $TaskName  = "syspulse"
 $BinDir    = Join-Path $HOME ".local\bin"
 $BinDst    = Join-Path $BinDir "syspulse.exe"
-$BinSrc    = Join-Path $RepoRoot "target\release\syspulse.exe"
+# In a release archive the binary lies next to contrib\, in the repo under target\.
+$BinSrc    = Join-Path $RepoRoot "syspulse.exe"
+if (-not (Test-Path $BinSrc)) { $BinSrc = Join-Path $RepoRoot "target\release\syspulse.exe" }
 $ConfigFile = Join-Path $env:APPDATA "syspulse\config\config.toml"
 
 function Invoke-Step {
@@ -56,6 +58,8 @@ function Install-Service {
         Invoke-Step { cargo build --release --manifest-path (Join-Path $RepoRoot "Cargo.toml") } "cargo build --release"
     }
 
+    # Windows does not overwrite a running program.
+    if (Test-Task) { Stop-Service }
     New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
     Copy-Item -Force $BinSrc $BinDst
     Write-Host "installed: $BinDst"

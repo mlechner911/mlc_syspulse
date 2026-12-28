@@ -17,7 +17,10 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(dirname "$SCRIPT_DIR")"
 BIN_DIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
-BIN_SRC="${SYSPULSE_BINARY:-$REPO_ROOT/target/release/syspulse}"
+# In a release archive the binary lies next to contrib/, in the repo under target/.
+BIN_SRC="$REPO_ROOT/syspulse"
+[ -f "$BIN_SRC" ] || BIN_SRC="$REPO_ROOT/target/release/syspulse"
+BIN_SRC="${SYSPULSE_BINARY:-$BIN_SRC}"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 UNIT_SRC="$SCRIPT_DIR/syspulse.service"
 UNIT_DST="$UNIT_DIR/syspulse.service"
@@ -28,6 +31,20 @@ run() {
         echo "+ $*"
     else
         "$@"
+    fi
+}
+
+# Without lingering the service ends with the last session of the user and starts
+# only at the next login — on a server that is only reached by SSH, it hardly runs.
+enable_linger() {
+    local user
+    user="$(id -un)"
+    [ "$(loginctl show-user "$user" --property=Linger --value 2>/dev/null || true)" != "yes" ] || return 0
+    if run loginctl enable-linger "$user" 2>/dev/null; then
+        echo "lingering enabled: the service also runs while you are not logged in"
+    else
+        echo "note: the service stops when you log out. To keep it running:" >&2
+        echo "  sudo loginctl enable-linger $user" >&2
     fi
 }
 
@@ -55,7 +72,9 @@ cmd_install() {
     fi
 
     run systemctl --user daemon-reload
-    run systemctl --user enable --now syspulse
+    run systemctl --user enable syspulse
+    run systemctl --user restart syspulse # also picks up a new binary
+    enable_linger
     echo "done. Logs: journalctl --user -u syspulse -f"
     cmd_status || true
 }

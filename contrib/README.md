@@ -16,9 +16,14 @@ live at `~/.local/bin/syspulse` — adjust paths in the templates if needed.
 
 The script builds the release binary itself if missing (`cargo build --release`),
 installs to `~/.local/bin/syspulse` and `~/.config/systemd/user/syspulse.service`
-and enables the service via `systemctl --user enable --now`. Logs:
+and enables the service via `systemctl --user`. Logs:
 `journalctl --user -u syspulse -f`. With `SYSPULSE_SERVICE_DRY_RUN=1` the
 systemctl calls are only printed.
+
+A user service normally ends when you log out and starts at the next login. On a
+server that is not enough, so the script turns on lingering (`loginctl
+enable-linger`) and the daemon runs from boot on. If that is not allowed, it prints
+the command to run with `sudo`. To undo it: `loginctl disable-linger`.
 
 ## Linux: daemon (systemd --user, manual)
 
@@ -27,6 +32,7 @@ mkdir -p ~/.config/systemd/user ~/.local/bin
 cp contrib/syspulse.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now syspulse
+loginctl enable-linger             # keep it running after logout (may need sudo)
 journalctl --user -u syspulse -f   # logs
 ```
 
