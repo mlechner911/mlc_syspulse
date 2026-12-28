@@ -123,7 +123,10 @@ pub fn serve(
             match listener.accept() {
                 Ok((mut stream, _)) => {
                     let mut line = String::new();
-                    let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+                    let Ok(read_half) = stream.try_clone() else {
+                        continue;
+                    };
+                    let mut reader = std::io::BufReader::new(read_half);
                     if reader.read_line(&mut line).is_ok() {
                         if let Ok(req) = serde_json::from_str::<Request>(&line) {
                             let res = stream_points(&db, &req, &mut |p| {
@@ -172,24 +175,29 @@ pub fn serve(
     eprintln!("syspulse daemon: IPC {PIPE_NAME}");
     Some(std::thread::spawn(move || {
         let name: Vec<u16> = PIPE_NAME.encode_utf16().chain(std::iter::once(0)).collect();
+        let create_instance = || unsafe {
+            CreateNamedPipeW(
+                PCWSTR(name.as_ptr()),
+                PIPE_ACCESS_DUPLEX,
+                PIPE_TYPE_BYTE | PIPE_WAIT,
+                PIPE_UNLIMITED_INSTANCES,
+                65_536,
+                65_536,
+                0,
+                None,
+            )
+        };
+        let mut next = create_instance();
         while !stop.load(Ordering::SeqCst) {
-            let handle = unsafe {
-                CreateNamedPipeW(
-                    PCWSTR(name.as_ptr()),
-                    PIPE_ACCESS_DUPLEX,
-                    PIPE_TYPE_BYTE | PIPE_WAIT,
-                    PIPE_UNLIMITED_INSTANCES,
-                    65_536,
-                    65_536,
-                    0,
-                    None,
-                )
-            };
+            let handle = next;
             if handle.is_invalid() {
                 break;
             }
-            // ERROR_PIPE_CONNECTED (535) bedeutet: Client war schon verbunden — ebenfalls Erfolg.
+            // ERROR_PIPE_CONNECTED (535) means the client was already there: success too.
             let _ = unsafe { ConnectNamedPipe(handle, None) };
+            // Offer the next instance before serving this one. Without it the pipe
+            // does not exist in between and `export` would conclude there is no daemon.
+            next = create_instance();
             let file = unsafe { std::fs::File::from_raw_handle(handle.0) };
             // Anfrage = eine JSON-Zeile lesen
             let mut buf = Vec::new();
@@ -242,6 +250,30 @@ fn parse_point_line(line: &str) -> Result<Point, Box<dyn std::error::Error>> {
     Ok(serde_json::from_str::<Point>(line)?)
 }
 
+/// Connects to the daemon's pipe; None = no daemon. Waits while every instance is
+/// taken (ERROR_PIPE_BUSY), i.e. until the server offers the next one.
+#[cfg(windows)]
+fn open_pipe() -> Option<std::fs::File> {
+    const ERROR_PIPE_BUSY: i32 = 231;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        let opened = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(PIPE_NAME);
+        match opened {
+            Ok(pipe) => return Some(pipe),
+            Err(e)
+                if e.raw_os_error() == Some(ERROR_PIPE_BUSY)
+                    && std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
 fn ipc_available() -> bool {
     #[cfg(unix)]
     {
@@ -253,11 +285,7 @@ fn ipc_available() -> bool {
     }
     #[cfg(windows)]
     {
-        return std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(PIPE_NAME)
-            .is_ok();
+        return open_pipe().is_some();
     }
     #[allow(unreachable_code)]
     false
@@ -293,13 +321,8 @@ where
     }
     #[cfg(windows)]
     {
-        let stream = match std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(PIPE_NAME)
-        {
-            Ok(s) => s,
-            Err(_) => return Ok(None),
+        let Some(stream) = open_pipe() else {
+            return Ok(None);
         };
         (&stream).write_all(format!("{}\n", serde_json::to_string(req)?).as_bytes())?;
         let reader = BufReader::new(stream);
@@ -460,6 +483,10 @@ fn live_points(metrics: &[String]) -> Vec<Point> {
     out
 }
 
+/// The daemon answered the first connection but not a later one: the output
+/// would be incomplete, so this must not pass as success.
+const DAEMON_GONE: &str = "lost the connection to the daemon during the export";
+
 #[allow(clippy::too_many_arguments)]
 pub fn run_export(
     since: Option<i64>,
@@ -569,7 +596,8 @@ pub fn run_export(
                         add(pt, &mut buckets);
                     }
                     Ok(())
-                })?;
+                })?
+                .ok_or(DAEMON_GONE)?;
             } else if let Some(storage) = &direct_storage {
                 stream_points(&storage.database(), &req, &mut |pt| {
                     if !is_live_dup(&pt) {
@@ -608,7 +636,8 @@ pub fn run_export(
                         write_point(&mut out, &pt)?;
                     }
                     Ok(())
-                })?;
+                })?
+                .ok_or(DAEMON_GONE)?;
             } else if let Some(storage) = &direct_storage {
                 stream_points(&storage.database(), &sub, &mut |pt| {
                     if !is_live_dup(&pt) {

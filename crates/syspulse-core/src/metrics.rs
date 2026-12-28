@@ -123,7 +123,7 @@ fn with_nvml<R>(f: impl FnOnce(&nvml_wrapper::Nvml) -> Option<R>) -> Option<R> {
             }
         }
     }
-    f(guard.as_ref().unwrap())
+    f(guard.as_ref()?)
 }
 
 /// GPU-Auslastung + -Temperatur in einer NVML-Session (Init ist der teure Teil).

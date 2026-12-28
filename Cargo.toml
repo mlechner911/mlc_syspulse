@@ -1,9 +1,12 @@
 [workspace]
 members = ["crates/syspulse-core"]
 
+[workspace.package]
+version = "0.1.0" # keep in sync with VERSION (checked by build.rs)
+
 [package]
 name = "syspulse"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 description = "Minimalist, root-free system monitoring (CPU, RAM, GPU, network, disk) in Rust"
 license = "MIT"
@@ -14,6 +17,9 @@ clap = { version = "4", features = ["derive"] }
 serde_json = "1"
 syspulse-core = { path = "crates/syspulse-core" }
 toml = "0.8"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.58", features = ["Win32_System_Console"] }
 
 [features]
 nvidia = ["syspulse-core/nvidia"]

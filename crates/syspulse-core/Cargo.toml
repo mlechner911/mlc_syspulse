@@ -1,6 +1,6 @@
 [package]
 name = "syspulse-core"
-version = "0.1.0" # keep in sync with root Cargo.toml / VERSION
+version.workspace = true
 edition = "2021"
 description = "Core library of syspulse: config, detection, metrics, storage, daemon, IPC"
 license = "MIT"

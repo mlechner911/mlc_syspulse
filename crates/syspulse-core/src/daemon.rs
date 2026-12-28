@@ -139,7 +139,7 @@ pub fn run(
             .iter()
             .map(|s| s.next_at)
             .min()
-            .expect("nicht leer");
+            .unwrap_or_else(Instant::now);
         let sleep = next.saturating_duration_since(Instant::now());
         // Sleep in small chunks so SIGTERM/SIGINT is noticed promptly.
         let chunk = Duration::from_millis(200);
